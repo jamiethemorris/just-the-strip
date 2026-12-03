@@ -816,6 +816,126 @@ local function csix_colors(cfg)
   if p[1] then c.name_sel,c.name={tonumber(p[1]),tonumber(p[2]),tonumber(p[3])},{tonumber(p[4]),tonumber(p[5]),tonumber(p[6])} end
   return c
 end
+-- TK Theme (Dark and Light share one mixer script and differ only in colours): a Default 7 derivative whose normal strip, at its default
+-- Theme Adjuster values (no plate, keys or knobs), is its own: input, pan, fader/meter (with the button column) and name sections each in a
+-- rounded window inset 4 pt, slider pan, a 28 pt name and the number row 4 pt under it. Its master is laid out by its own macro. Recognised
+-- by the statements it draws; any changed one leaves the theme on the Default 7 strip. Returns the edition's colours from its script.
+local function tk_of(cfg)
+  local script=' '..cfg:gsub(';[^\r\n]*',''):gsub('\\%s*[\r\n]',' '):gsub('%s+',' ')..' '
+  for _,s in ipairs({
+    'set mcp.custom.sectionTop mcpForm{0}==3 + [tkSbX 0 mcpWidth{0}] * Scale tkHUn{0}>Layout##thisLayout##-mcpNormalShowSecIn{0} [0 0 0 54] [0]',
+    'set mcp.custom.recinputBg_h mcpForm{0}==3 !mcp.custom.sectionTop{3} [0] + [mcp.custom.sectionTop] + [0 0 mcpWidth{0}] * Scale [8 8 -16 20]',
+    'set mcp.custom.recmodeBg_h mcpForm{0}==3 !mcp.custom.sectionTop{3} [0] + [mcp.custom.sectionTop] * Scale [8 30 40 20]',
+    'set mcp.fxin mcpForm{0}==3 !mcp.custom.sectionTop{3} [0] + + [mcp.custom.sectionTop] [mcp.custom.sectionTop{2}] * Scale [-28 30 20 20]',
+    'set mcp.custom.sectionPan mcpForm{0}==3 + + [tkSbX 0 mcpWidth{0}] [0 mcp.custom.sectionTop{3}] tkHUn{0}<Layout##thisLayout##-mcpNormalShowSecPan{0} [0] * Scale tkMKnSec{0}>0 [0 0 0 48] [0 0 0 38]',
+    'set mcp.pan.label mcpForm{0}==3 mcp.custom.sectionPan{3}==0 [0] + [mcp.custom.sectionPan mcp.custom.sectionPan mcp.custom.sectionPan] * Scale [0 4 0 16]',
+    'set mcp.pan mcpForm{0}==3 mcp.custom.sectionPan{3}==0 [0] trackpanmode==6 + [mcp.custom.sectionPan mcp.custom.sectionPan mcp.custom.sectionPan] * Scale [6 17 -12 10] trackpanmode>=4 + + [mcp.custom.sectionPan mcp.custom.sectionPan] [0 0 tkMcpPanH{0}] * Scale [6 16 0 20] + [mcp.custom.sectionPan mcp.custom.sectionPan mcp.custom.sectionPan] * Scale [6 16 -12 20]',
+    'set mcp.width mcpForm{0}==3 mcp.custom.sectionPan{3}==0 [0] trackpanmode==6 + [mcp.custom.sectionPan mcp.custom.sectionPan mcp.custom.sectionPan] * Scale [6 27 -12 10] trackpanmode>=4 + + + [mcp.custom.sectionPan mcp.custom.sectionPan] [tkMcpPanH{0}] [0 0 tkMcpPanH{0}] * Scale [6 16 0 20] [0]',
+    'set previous mcpForm{0}==3 + [mcp.custom.sectionButtons mcp.custom.sectionButtons] * Scale [2 10 0 0]',
+    'mcpFollow mcp.mute 20 20 0 1 3', 'mcpFollow mcp.solo 20 20 0 1 3', 'mcpFollow mcp.fxGroup 20 40 0 0 3', 'set mcpIoH 20', 'set mcpEnvH 20',
+    'mcpFollow mcp.io 20 mcpIoH{0} 0 0 3', 'mcpFollow mcp.env 20 mcpEnvH{0} 0 0 3', 'mcpFollow mcp.phase 20 20 0 0 3',
+    'set mcp.meter mcpForm{0}==3 + + * Scale [10 10 -38 -42] [mcp.custom.mcpDarkBox mcp.custom.mcpDarkBox mcp.custom.mcpDarkBox mcp.custom.mcpDarkBox] * [0 1 0 -1] [0 mcp.volume.label{3} 0 mcp.volume.label{3}]',
+    'set mcp.volume mcpForm{0}==3 + + [mcp.custom.mcpDarkBox mcp.custom.mcpDarkBox 0 mcp.custom.mcpDarkBox] + [mcp.custom.mcpDarkBox{2}] * Scale [-26 10 25 -42] * [0 1 0 -1] [0 mcp.volume.label{3} 0 mcp.volume.label{3}]',
+    'set mcp.recarm mcpForm{0}==3 + + [mcp.volume mcp.volume] * [0.5 1] [mcp.volume{2} mcp.volume{3}] * Scale [-12 4 24 20]',
+    'set mcp.recmon mcpForm{0}==3 + + + [mcp.meter mcp.meter] * Scale [-10 4 20 20] [0 mcp.meter{3}] * 0.5 [mcp.meter{2}]',
+    'set sectionBottomH * Scale + 52 thisMcpfolderIndent{0}',
+    'set mcp.custom.mcpNameBg mcpForm{0}==3 + + [0 mcp.custom.sectionBottom mcpWidth] * Scale + [0 0 0 28] [0 0 0 mcpFolderBalance{0}] [0 0 sidebarWidth]',
+    'set mcp.label.margin mcpForm{0}==3 * [Scale Scale Scale Scale 1] [8 4 8 0 0.5]',
+    'set mcp.custom.mcpIdxBg mcpForm{0}==3 + + [0 mcp.custom.mcpNameBg mcpWidth] * Scale [0 4 0 20] [0 mcp.custom.mcpNameBg{3} sidebarWidth]',
+    'set tkMcGlI * Scale [tkMcGM{0} tkMcGM{0} tkMcGM2{0} tkMcGMn{0}]',
+    'set mcp.custom.tkGlassTop mcpForm{0}>=2 mcp.custom.sectionTop{3}>0 + mcp.custom.sectionTop tkMcGlI [0] [0]',
+    'set mcp.custom.tkGlassMain mcpForm{0}==3 + [tkSbX mcp.custom.mcpDarkBox{1} mcpWidth{0} mcp.custom.mcpDarkBox{3}] tkMcGlI mcpForm{0}==2 + mcp.custom.mcpDarkBox tkMcGlI + mcp.custom.mcpDarkBox * Scale [1 0 -2 0]',
+    'set mcp.custom.tkVolLine !mcp.volume{2} [0] mcp.volume{3}<mcpVolKnobH{0} [0] + + [mcp.volume mcp.volume 0 mcp.volume] [tkMcpVolC{0}] * Scale [-1.5 0 3 0]',
+    'set mcp.custom.tkPanLine mcpForm{0}==3 !mcp.pan{2} [0] trackpanmode<6 + [mcp.pan mcp.pan mcp.pan] * Scale [4 8.5 -8 3] [0] [0]',
+    'set master.mcp.custom.sectionPan + [0 0 master.mcp.size{0}] * Scale tkMMNoPan{0}>0 [0 0 0 0] tkMMKnSec{0}>0 [0 0 0 48] [0 0 0 38]',
+    'set tkMBtmH * Scale 32', 'set tkMBtnW * Scale 32', 'set previous + [master.mcp.custom.sectionButtons master.mcp.custom.sectionButtons] * Scale [4 10 0 0]',
+    'masterMcpFollow master.mcp.mono 20 masterMcpMonoH{0} 0 1', 'masterMcpFollow master.mcp.mute 20 20 -2 0', 'masterMcpFollow master.mcp.solo 20 20 0 1',
+    'masterMcpFollow master.mcp.io 20 masterMcpIoH{0} 0 0', 'masterMcpFollow master.mcp.fxGroup 20 40 0 0', 'masterMcpFollow master.mcp.env 20 masterMcpEnvH{0} 0 0',
+    'set master.mcp.volume.label + [master.mcp.custom.darkBox master.mcp.custom.darkBox master.mcp.custom.darkBox 0] !masterMcpVals{0} [0] * Scale [0 4 0 20]',
+    'set master.mcp.meter + master.mcp.custom.darkBox * Scale !masterMcpVals{0} [8 10 -38 -18] [8 24 -38 -32]',
+    'set master.mcp.volume + + [master.mcp.meter master.mcp.meter 0 master.mcp.meter] [master.mcp.meter{2}] * Scale [4 0 25]',
+    'set master.mcp.custom.tkGlassMain + [0 master.mcp.custom.sectionPan{3} master.mcp.size{0} tkMDbH{0}] * Scale [4 4 -8 -4]',
+    'set master.mcp.custom.tkGlassName !master.mcp.label{3} [0] + master.mcp.label * Scale [4 4 -8 -8]',
+  }) do
+    if not script:find(' '..s..' ',1,true) then return nil end
+  end
+  local p='%[(%d+) (%d+) (%d+)'
+  local function rgb(pattern) local r,g,b=script:match(pattern) if r then return {tonumber(r),tonumber(g),tonumber(b)} end end
+  local c={text=rgb(' set mcp%.pan%.label%.color mcpForm{0}==3 %* textBrightnessMult{0} '..p..'%]'), -- pan and width values
+    input=rgb(' set mcp%.recinput%.color %* textBrightnessMult{0} '..p..'%]'),
+    readout=rgb(' set mcp%.meter%.readout%.color !Layout##thisLayout##%-mcpMeterReadout{0} %[0 0 0 0 0 0 0 0%] %* textBrightnessMult{0} '..p..' 255'),
+    line=rgb(' set tkMcpCol %?trackcolor_valid %[0 0 0 0 trackcolor_r trackcolor_g trackcolor_b 255%] %[0 0 0 0 (%d+) (%d+) (%d+) 255%]'), -- pan and fader lines without a track colour
+    wash=rgb(' set mcp%.custom%.mcpSelBox%.color %+ %* / selectStrength{0} 100 %[0 0 0 0 0 0 0 255%] %[0 0 0 0 (%d+) (%d+) (%d+)%]'), -- the selected strip's overlay
+    master_name=rgb(' set master%.mcp%.label%.color %* textBrightnessMult{0} '..p..'%]'),
+    master_line=rgb(' set master%.mcp%.custom%.tkVolLine%.color %[0 0 0 0 (%d+) (%d+) (%d+) 255%]'), -- (the macro's last, unconditional colour, not its tkMLine)
+    master_vol=rgb(' set master%.mcp%.volume%.label%.color %* textBrightnessMult{0} '..p..'%]'),
+    master_rms=rgb(' set master%.mcp%.meter%.rmsreadout%.color !masterMcpMeterVals{0} %[0 0 0%] %* textBrightnessMult{0} '..p..'%]')}
+  -- The name: armed, a coloured track's (Default 7's light-on-dark rule, or a mix of the track's colour and an ink), plain.
+  local arm,rule,plain=script:match(' set mcp%.label%.color %?recarm (%[%d+ %d+ %d+%]) %?tkNameAccent %[%d+ %d+ %d+%] %?trackcolor_valid %?colorTrackLabels (.-) %* textBrightnessMult{0} (%[%d+ %d+ %d+%])')
+  if not arm then return nil end
+  c.name_arm,c.name=rgb(' set mcp%.label%.color %?recarm '..p),{plain:match('(%d+) (%d+) (%d+)')}
+  for i=1,3 do c.name[i]=tonumber(c.name[i]) end
+  if rule~='cColorTextOnDark' then
+    local k,a,b,d=rule:match('^%+ %* ([%d%.]+) %[trackcolor_r trackcolor_g trackcolor_b%] %* [%d%.]+ %[(%d+) (%d+) (%d+)%]$')
+    if not k then return nil end
+    c.name_mix={tonumber(k),{tonumber(a),tonumber(b),tonumber(d)}}
+  end
+  -- Meter scale over unlit lanes (track, master): the last rgba of the unarmed choice.
+  local function rgba(pattern) local r,g,b,a=script:match(pattern) if r then return {tonumber(r),tonumber(g),tonumber(b),tonumber(a)} end end
+  c.scale=rgba(' set mcp%.meter%.scale%.color%.unlit%.top !showMcpMeterVals{0} %[0 0 0 0 0 0 0 0%] %?recarm %[255 64 0 255 0 0 0 0%] %+ %* %- textBrightnessMult{0} 1 %[0 0 0 100%] '..p..' (%d+)')
+  c.master_scale=rgba(' set master%.mcp%.meter%.scale%.color%.unlit%.top !masterMcpMeterVals{0} %[0 0 0 0 0 0 0 0%] %* textBrightnessMult{0} '..p..' (%d+)')
+  for _,k in ipairs({'text','input','readout','line','wash','master_name','master_line','master_vol','master_rms','name_arm','scale','master_scale'}) do
+    if not c[k] then return nil end
+  end
+  return c
+end
+-- TK Theme Bit (Bitwig-style, its own generated script): name block in the track's colour on top, a dark devices area with a '+' and the FX
+-- list, then one block of fixed height standing on the strip's bottom (phase / -10 dB / automation, input, output, rec S M, pan and dB fields,
+-- the meter box with its scale and the fill-bar fader, a colour bar). Recognised by the statements it draws, track and master macros alike.
+local function bit_of(cfg)
+  local script=' '..cfg:gsub(';[^\r\n]*',''):gsub('\\%s*[\r\n]',' '):gsub('%s+',' ')..' '
+  for _,s in ipairs({
+    'set mcp.size * Scale + [88 400 88] [bitMX{0} 0 bitMX{0}]',
+    'set mcp.custom.bitMBg.color ?track_selected [0 0 0 0 46 46 46 255] [0 0 0 0 36 36 36 255]',
+    'set mcp.custom.bitMDark.color [0 0 0 0 10 10 10 255]', 'set mcp.custom.bitMSep + [w 0 0 h] * Scale [-2 0 2 0]',
+    'set bitMCol ?trackcolor_valid [0 0 0 0 trackcolor_r trackcolor_g trackcolor_b 255] [0 0 0 0 87 87 85 255]',
+    'set mcp.custom.bitMBar + [0 h w 0] * Scale [0 -6 -1 6]', 'set bitMHeadH h>=bitMNeedOut{0} * Scale{0} 40 bitMHeadFill{0}',
+    'set mcp.custom.bitMHead + [0 0 w bitMHeadH{0}] * Scale [0 0 -1 0]',
+    'set mcp.label.color ?trackcolor_valid bitLum{0}>150 [24 24 24] [245 245 245] [235 235 235]',
+    'set bitMSelCol [0 0 0 0 200 200 200 255]', 'set mcp.custom.bitMSelR ?track_selected + [w 0 0 bitMHeadH{0}] * Scale [-2 0 1 0] [0]',
+    'set bitMSplit trackpanmode>=5 h>=bitMSplitNeed{0} [1] [0] [0]', 'set bitMShift * bitMSplit{0} * Scale{0} 21',
+    'set bitMBoxY + h * Scale{0} -139', 'set bitMDbY + h * Scale{0} -160', 'set bitMPanY + + h * Scale{0} -181 * -1 bitMShift{0}',
+    'set bitMWidY + h * Scale{0} -181', 'set bitMKeyY + + h * Scale{0} -204 * -1 bitMShift{0}', 'set bitMOutY + + h * Scale{0} -224 * -1 bitMShift{0}',
+    'set bitMInY + + h * Scale{0} -240 * -1 bitMShift{0}', 'set bitMSndY + + h * Scale{0} -282 * -1 bitMShift{0}',
+    'set bitMDevY * Scale{0} 41', 'set bitMListY * Scale{0} 55', 'set bitMInnerW + w * Scale{0} -5',
+    'set mcp.custom.bitMPlus h>=bitMNeedDev{0} * Scale [4 44 10 10] [0]',
+    'set mcp.fxlist.font Scale{0}==1 [2 20 40 200] Scale{0}==1.25 [18 25 50 250] Scale{0}==1.5 [7 30 60 300] [12 40 80 400]',
+    'set mcp.fxlist.margin * [Scale Scale Scale Scale 1 Scale Scale Scale] [18 0 4 0 0 0 20 2]',
+    'set mcp.recmon h>=bitMNeedIn{0} + [0 bitMInY] * Scale [4 0 16 16] [0]',
+    'set mcp.recinput h>=bitMNeedIn{0} + [0 bitMInY] * Scale + [20 0 64 16] [0 0 bitMX{0} 0] [0]', 'set mcp.recinput.color [215 215 215]',
+    'set mcp.io h>=bitMNeedOut{0} + [0 bitMOutY] * Scale [4 0 76 16] [0]',
+    'set mcp.phase h>=bitMNeedSnd{0} + [0 bitMSndY] * Scale [9 2 16 16] [0]',
+    'set mcp.custom.bitMMinus h>=bitMNeedSnd{0} + [0 bitMSndY] * Scale [30 2 22 16] [0]',
+    'set mcp.env h>=bitMNeedSnd{0} + [0 bitMSndY] * Scale [56 2 22 16] [0]',
+    'set mcp.recarm + [0 bitMKeyY] * Scale + [4 0 26 20] [bitMRo{0} 0 bitMK{0} 0]', 'set mcp.solo + [0 bitMKeyY] * Scale + [31 0 26 20] [bitMSo{0} 0 bitMK{0} 0]',
+    'set mcp.mute + [0 bitMKeyY] * Scale + [58 0 26 20] [bitMMo{0} 0 bitMK{0} 0]',
+    'set mcp.pan + [0 bitMPanY] * Scale + [4 0 80 18] [0 0 bitMX{0} 0]', 'set mcp.pan.fadermode [1]',
+    'set mcp.width bitMSplit{0}>0 + [0 bitMWidY] * Scale + [4 0 80 18] [0 0 bitMX{0} 0] [0]',
+    'set mcp.custom.bitMVolBg + [0 bitMDbY] * Scale + [4 0 80 18] [0 0 bitMX{0} 0]', 'set mcp.custom.bitMVolBg.color [0 0 0 0 3 3 3 255]',
+    'set mcp.volume.label.margin * [Scale Scale Scale Scale 1] [0 0 5 0 1]', 'set mcp.volume.label.color [255 98 64]',
+    'set mcp.custom.bitMMtrBg + [0 bitMBoxY] * Scale + [4 0 80 130] [0 0 bitMX{0} 0]',
+    'set mcp.custom.bitMScale + [0 bitMBoxY] * Scale + [4 3 26 124] [bitMH{0} 0 0 0]', 'set mcp.meter + [0 bitMBoxY] * Scale + [31 3 13 124] [bitMH{0} 0 0 0]',
+    'set mcp.volume + [0 bitMBoxY] * Scale + [46 3 31 124] [bitMH{0} 0 0 0]', 'set mcp.volume.fadermode [1]',
+    'set master.mcp.size * Scale + [88 400 88] [bitMX{0} 0 bitMX{0}]',
+    'set master.mcp.custom.bitMRecDis + [0 bitMKeyY] * Scale + [4 0 26 20] [bitMRo{0} 0 bitMK{0} 0]',
+    'set master.mcp.env h>=bitMNeedSnd{0} + [0 bitMSndY] * Scale [56 2 22 16] [0]',
+    'set master.mcp.pan + [0 bitMPanY] * Scale + [4 0 80 18] [0 0 bitMX{0} 0]',
+    'set master.mcp.volume + [0 bitMBoxY] * Scale + [46 3 31 124] [bitMH{0} 0 0 0]', 'set master.mcp.io [0]',
+  }) do
+    if not script:find(' '..s..' ',1,true) then return false end
+  end
+  return true
+end
 local function layout_of(cfg)
   if cfg:sub(1,600):find('Reapertips',1,true) then
     -- v1.95 redesigned the mixer strip (new sizes and artwork, a sidebar option); v1.90 and earlier share the first layout.
@@ -862,6 +982,7 @@ local function layout_of(cfg)
       return 'generic',nil,nil,nil,nil,true
     end
   end
+  if cfg:find('macro%s+drawMcp%s+Scale%s') and bit_of(cfg) then return 'bit' end
   if csixsx_of(cfg) then return 'csixsx' end
   if not cfg:find('macro%s+drawMcp') and cfg:find('custom_mcp_paneltopleft',1,true) and frxst_of(cfg) then return 'frxst' end
   if cfg:find('macro%s+drawDefaultMCP%s') and mydaw_of(cfg) then return 'mydaw' end
@@ -1010,6 +1131,13 @@ local function finish(t, cfg, inis)
     -- pinned 'Master send' row takes the 'list' role, so both roles stay identical.
     t.font,t.fonts = 'Roboto',{main={10.3},list={12.5},header={15,false,'Roboto Condensed'},bold={12.4,false,'Roboto Condensed'},sends={12.5}} -- name: font 14 = user_font13, Roboto Condensed 24 px
   end
+  if t.layout=='bit' then
+    -- 20 pt list rows (fxlist.font [12 40] at 200%). Every mixer label is Inter 500: user_font11 (22 px) for the FX list, input and dB field,
+    -- user_font12 (24 px) for the name; gfx sizes about 0.63 of the pixel size at 2x (as measured for TK's Inter). The script names no send-list
+    -- font, so REAPER falls back to a small unscaled one; the sends here take the FX list's font instead.
+    t.row_height,t.send_row_height = 20,20
+    t.font,t.fonts = 'Inter',{main={13.9},list={13.9},sends={13.9},header={15.2},bold={13.9}}
+  end
   if t.gray80 and t.gray80.send_row then t.send_row_height = math.max(12,math.min(26,t.gray80.send_row)) end
   -- Stock mixer faces are declared in the theme's serialized LOGFONT. Only the first
   -- null-terminated face is needed; ignore trailing bytes left from previous settings.
@@ -1021,6 +1149,12 @@ local function finish(t, cfg, inis)
         if face and not face:find('%c') then t.font=face;break end
       end
     end
+  end
+  if t.layout=='default7' then t.tk=tk_of(cfg) end
+  if t.tk then
+    -- Every mixer label is Inter (its .ReaperTheme user fonts at 200%): 19 px for the lists, input, pan and readouts, 24 px for the name,
+    -- 21 px for the track number; gfx sizes about 1.27 x the pixel em, as measured for the other themes' faces.
+    t.font,t.fonts='Inter',{main={12},list={12},sends={12},header={15.2},bold={13.3}}
   end
   -- The theme's own defaults for the values its layout script uses (colour variants differ only in these).
   local source = '\n'..cfg

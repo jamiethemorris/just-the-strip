@@ -1478,6 +1478,258 @@ test('nvk_THEME: the script\'s top-down rows over a fader that takes what is lef
   eq(assert(Theme.resolve(env.cache..'/changed',env)).layout,'generic')
 end)
 
+test('TK Theme (Dark and Light): its default strip in rounded windows from one script, the edition\'s colours, the master\'s own macro', function()
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  h.GetOS=function() return 'macOS-arm64' end
+  local Theme=dofile('inspector/theme.lua')
+  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local env={cache=h.cache..'/tk',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
+  -- A Default 7 derivative recognised by the statements it draws (never its file name), in both editions and both file forms; each
+  -- edition's colours come from its own script. Stock Default 7 keeps the Default 7 strip.
+  local want={Dark={wash={255,255,255},line={58,86,98},name={200,200,200},text={121,156,169},master_line={205,212,222},master_rms={42,168,116}},
+    Light={wash={10,127,208},line={138,158,169},name={16,48,61},text={65,92,104},master_line={38,42,48},master_rms={0,110,70}}}
+  for edition,c in pairs(want) do
+    for _,ext in ipairs({'.ReaperThemeZip','.ReaperTheme'}) do
+      local t=assert(Theme.resolve(home..'TK Theme '..edition..ext,env),edition..ext);eq(t.layout,'default7');assert(t.tk,edition..ext)
+      eq(t.row_height,18);eq(t.font,'Inter')
+      for key,rgb in pairs(c) do for i=1,3 do eq(t.tk[key][i],rgb[i]) end end
+    end
+  end
+  eq(assert(Theme.resolve(home..'TK Theme Light.ReaperThemeZip',env)).tk.name_mix[1],.45);eq(assert(Theme.resolve(home..'TK Theme Dark.ReaperThemeZip',env)).tk.name_mix,nil)
+  local stock=assert(Theme.resolve(home..'Default_7.0.ReaperThemeZip',env));eq(stock.layout,'default7');eq(stock.tk,nil)
+  local theme=assert(Theme.resolve(home..'TK Theme Dark.ReaperThemeZip',env))
+  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
+  local function box(hit,x,y,w,hh) assert(hit,'missing');assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);assert(math.abs(hit.y-y)<.01,hit.id..' y '..hit.y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);assert(math.abs(hit.h-hh)<.01,hit.id..' h '..hit.h) end
+  -- The native strip: 100 pt wide, its lower 322 pt (input 54, pan 38, fader box 178, name 28, number 4 + 20) under the racks. The script's
+  -- rectangles; the button column as measured in the native mixer (22 pt apart), polarity left out at this height by the script's own chain.
+  at(100,600);eq(#v.bitmaps.missing,0);local k=v.hits
+  box(k.I_RECINPUT,8,286,84,20);box(k.I_RECMODE,8,308,40,20);box(k.INFX,72,308,20,20);box(k.D_PAN,6,348,88,20)
+  box(k.meter,10,392.5,30,123.5);box(k.D_VOL,42,380,25,136);box(k.I_RECMON,15,520,20,20);box(k.I_RECARM,42.5,520,24,20)
+  box(k.B_MUTE,70,380,20,20);box(k.I_SOLO,70,402,20,20);box(k.FX,70,424,20,20);box(k.I_FXEN,70,446,20,20);box(k.IO,70,468,20,20)
+  box(k.I_AUTOMODE,70,490,20,20);eq(k.B_PHASE,nil);box(k.name,0,548,100,28)
+  local loaded={};for _,p in pairs(g.images) do loaded[p:match('([^/]+)%.png$'):gsub('^200_','')]=true end
+  for _,n in ipairs({'tcpGlass','mcp_mute_off_ol','mcp_io_s_ol','mcp_fx_norm','track_fxon_v_ol','mcp_panthumb','mcp_volthumb','mcp_recarm_off_ol','meter_strip_v'}) do assert(loaded[n],n) end
+  -- Strip colour: the theme's grey with the track's colour at 30%, under the 25% selection overlay (the host's colour is 204,179,49).
+  local function fills(r,gg,b,tol)
+    local out,cur={}
+    for _,c in ipairs(g.calls) do
+      if c[1]=='set' then cur=c elseif c[1]=='rect' and cur and math.abs(cur[2]*255-r)<(tol or 1) and math.abs(cur[3]*255-gg)<(tol or 1) and math.abs(cur[4]*255-b)<(tol or 1) then out[#out+1]=c end
+    end
+    return out
+  end
+  h.GetTrackColor=function() return 1 end;at(100,600)
+  local f=fills(129.1,125.6,100);eq(#f,1);eq(f[1][3],278*2);eq(f[1][4],100*2)          -- selected: the strip under the windows
+  f=fills(204,179,49);assert(#f>=3,'the colour in the pan line, the fader line and the number row') -- (and the number row at the strip's foot)
+  local foot=false;for _,c in ipairs(f) do if c[3]==(548+32)*2 and c[5]==20*2 then foot=true end end;assert(foot)
+  h.IsTrackSelected=function() return false end;at(100,600);eq(#fills(87.1,82.4,48.3),1)  -- unselected: no overlay
+  h.IsTrackSelected=nil;h.GetTrackColor=function() return 0 end
+  -- Pan modes, widths and heights: required controls are present, nothing overlaps or leaves the strip, the racks keep three rows (inserts,
+  -- sends and the pinned master send). The theme hides input and pan on short strips; the Inspector keeps them and shortens the fader box.
+  for _,hgt in ipairs({340,400,446,470,522,600,900}) do
+    for _,w in ipairs({66,80,100,122}) do
+      for _,mode in ipairs({3,5,6}) do
+        h.a.values.I_PANMODE=mode;at(w,hgt);k=v.hits
+        local ids={'fx1','output','I_RECINPUT','I_RECMODE','INFX','D_VOL','I_RECARM','B_MUTE','I_SOLO','FX','I_FXEN','name'}
+        for _,id in ipairs(mode==6 and {'D_DUALPANL','D_DUALPANR'} or mode==5 and {'D_PAN','D_WIDTH'} or {'D_PAN'}) do ids[#ids+1]=id end
+        if w>=80 then ids[#ids+1]='meter';ids[#ids+1]='I_RECMON' else eq(k.meter,nil);eq(v.layout.meter,false) end
+        if mode==6 then eq(k.D_PAN,nil) end
+        local order={}
+        for _,id in ipairs(ids) do assert(k[id],id..' missing at '..w..'x'..hgt..' mode '..mode);order[#order+1]=k[id] end
+        for _,id in ipairs({'IO','I_AUTOMODE','B_PHASE'}) do if k[id] then order[#order+1]=k[id] end end
+        assert(v.fx_box.rows+v.send_box.rows+1>=3,'racks keep 3 rows at '..hgt)
+        for i,a in ipairs(order) do
+          assert(a.x>=0 and a.x+a.w<=w+.01 and a.y>=0 and a.y+a.h<=hgt+.01,a.id..' leaves the strip at '..w..'x'..hgt)
+          for j=i+1,#order do local b=order[j]
+            assert(a.x+a.w<=b.x+.01 or b.x+b.w<=a.x+.01 or a.y+a.h<=b.y+.01 or b.y+b.h<=a.y+.01,a.id..' overlaps '..b.id..' at '..w..'x'..hgt)
+          end
+        end
+        assert(k.D_VOL.h>=60,'fader too short at '..hgt)
+      end
+    end
+  end
+  -- Growing the strip never loses a control or a rack row: the fader box grows to its native 178 pt first, then the racks.
+  for _,mode in ipairs({3,5,6}) do
+    h.a.values.I_PANMODE=mode;local seen,rows={},0
+    for hgt=340,900,2 do
+      at(100,hgt);local n=v.fx_box.rows+v.send_box.rows
+      assert(n>=rows,'rack rows drop at '..hgt);rows=n
+      for id in pairs(seen) do assert(v.hits[id],id..' disappears at '..hgt) end
+      for id in pairs(v.hits) do seen[id]=true end
+    end
+    assert(seen.IO and seen.I_AUTOMODE and not seen.B_PHASE)
+  end
+  h.a.values.I_PANMODE=3;at(100,900);box(v.hits.D_PAN,6,900-322+70,88,20) -- (tall: the lower strip stays at its native 322 pt)
+  -- Pan modes: stereo pan's two sliders side by side, dual pan's two thin ones.
+  h.a.values.I_PANMODE=5;at(100,600);box(v.hits.D_PAN,6,348,44,20);box(v.hits.D_WIDTH,50,348,44,20)
+  h.a.values.I_PANMODE=6;at(100,600);box(v.hits.D_DUALPANL,6,349,88,10);box(v.hits.D_DUALPANR,6,359,88,10);h.a.values.I_PANMODE=3
+  -- Short strip: the fader box shrinks to 102 pt (mute, solo and the FX pair), the racks still act.
+  at(100,340);k=v.hits;box(k.B_MUTE,70,340-246+102,20,20);eq(k.IO,nil);assert(k.FX and k.I_FXEN and k.D_VOL.h>=60)
+  local b0=#h.writes;g.mouse_x,g.mouse_y=0,0;v.hits.fx1.action(8);assert(#h.writes>b0,'a rack row acts on a short strip')
+  local hit=v.hits.I_SOLO;g.mouse_x=(hit.x+5)*2;g.mouse_y=(hit.y+5)*2;g.mouse_cap=1;v:frame();g.mouse_cap=0;v:frame()
+  eq(h.writes[#h.writes][2],'I_SOLO');g.mouse_x,g.mouse_y=0,0
+  -- Master as the output strip, from its own macro: pan, a fader box with the volume above the meter, its own button order (mono, mute,
+  -- solo, routing, FX, automation; its REAPER menu button drawn, inert) and a 32 pt name; no input, arm, monitor, polarity or number.
+  v.options.output_strip=true
+  local mseen={}
+  for hgt=340,900,2 do -- growing never loses a master control or rack row
+    at(200,hgt)
+    for id in pairs(mseen) do assert(v.hits[id],id..' disappears from the master at '..hgt) end
+    for id in pairs(v.hits) do if id:match('^out:') then mseen[id]=true end end
+  end
+  for _,hgt in ipairs({340,446,600,900}) do
+    at(200,hgt);k=v.hits
+    for _,id in ipairs({'MONO','B_MUTE','I_SOLO','FX','I_FXEN','D_PAN','D_VOL','meter'}) do assert(k['out:'..id],id..' missing on the master at '..hgt) end
+    for _,id in ipairs({'I_RECARM','I_RECMODE','I_RECMON','I_RECINPUT','INFX','B_PHASE','name'}) do eq(k['out:'..id],nil) end
+    local order={}
+    for id,a in pairs(k) do if id:match('^out:') and not id:match('^out:fx') and not id:match('^out:send') then order[#order+1]=a end end
+    for i,a in ipairs(order) do
+      assert(a.x>=100-.01 and a.x+a.w<=200+.01 and a.y+a.h<=hgt+.01,a.id..' leaves the master at '..hgt)
+      for j=i+1,#order do local b=order[j]
+        assert(a.x+a.w<=b.x+.01 or b.x+b.w<=a.x+.01 or a.y+a.h<=b.y+.01 or b.y+b.h<=a.y+.01,a.id..' overlaps '..b.id..' on the master at '..hgt)
+      end
+    end
+  end
+  -- The native master (measured): its lower 358 pt (pan 38, fader box 288, name 32); the meter's scale from the readout box's top (the box is
+  -- the part above 0 dB), its 12 pt loudness footer under the lanes; the keys one 22 pt pitch apart, centred from 20 pt into the box.
+  at(200,600);k=v.hits
+  box(k['out:D_PAN'],106,258,88,20);box(k['out:meter'],108,304,30,244);box(k['out:D_VOL'],142,304,25,256)
+  box(k['out:MONO'],172,290,20,20);box(k['out:B_MUTE'],172,312,20,20);box(k['out:I_SOLO'],172,334,20,20);box(k['out:IO'],172,356,20,20)
+  box(k['out:FX'],172,378,20,20);box(k['out:I_FXEN'],172,400,20,20);box(k['out:I_AUTOMODE'],172,422,20,20)
+  local art={};for _,p in pairs(g.images) do art[p:match('([^/]+)%.png$'):gsub('^200_','')]=true end;assert(art.mixer_menu,'the Menu art')
+  at(200,900);box(v.hits['out:D_PAN'],106,900-358+16,88,20) -- (tall: the master's lower strip stays at its native 358 pt)
+  at(200,340);k=v.hits;box(k['out:MONO'],172,340-246+48,20,20);eq(k['out:I_AUTOMODE'],nil);assert(k['out:I_FXEN'] and k['out:D_VOL'].h>=60) -- (short: a 176 pt box)
+  v.options.output_strip=false
+  -- Light draws the same rows from the same script.
+  local t2=assert(Theme.resolve(home..'TK Theme Light.ReaperThemeZip',env))
+  local v2=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),t2,{output_strip=false})
+  g.ext_retina=2;g.w=200;g.h=1200;g.blits={};v2:frame();eq(#v2.bitmaps.missing,0);box(v2.hits.D_VOL,42,380,25,136);box(v2.hits.IO,70,468,20,20)
+  -- Recognised by its script: one changed rectangle leaves it on the Default 7 strip, as before.
+  local changed,n=theme.rtconfig:gsub('%* Scale %[8 30 40 20%]','* Scale [8 30 41 20]')
+  assert(n==1);os.execute('mkdir -p \"'..env.cache..'/changed\"')
+  local f2=assert(io.open(env.cache..'/changed/rtconfig.txt','w'));f2:write(changed);f2:close()
+  local back=assert(Theme.resolve(env.cache..'/changed',env));eq(back.layout,'default7');eq(back.tk,nil)
+end)
+
+test('TK Theme Bit: its name block on top, the racks in its devices area, its bottom block from the script, the master\'s own keys', function()
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  h.GetOS=function() return 'macOS-arm64' end
+  local Theme=dofile('inspector/theme.lua')
+  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local env={cache=h.cache..'/bit',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
+  -- Recognised by the statements its track and master macros draw, in both file forms; 20 pt list rows, the sends in the FX list's font
+  -- (the script names none for them, which REAPER shows far too small).
+  for _,ext in ipairs({'.ReaperThemeZip','.ReaperTheme'}) do
+    local t=assert(Theme.resolve(home..'TK Theme Bit'..ext,env),ext);eq(t.layout,'bit');eq(t.row_height,20);eq(t.send_row_height,20)
+    eq(t.font,'Inter');eq(t.fonts.sends[1],t.fonts.list[1]);eq(t.tk,nil)
+  end
+  local stock=dofile('inspector/theme.lua').resolve(home..'TK Theme Bit.ReaperThemeZip',{cache=env.cache,mkdir=env.mkdir,stock=home..'Default_7.0'})
+  eq(stock.layout,'bit');eq(stock.borrowed,nil) -- (no longer borrows the stock Default 7)
+  local theme=assert(Theme.resolve(home..'TK Theme Bit.ReaperThemeZip',env))
+  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
+  local function box(hit,x,y,w,hh) assert(hit,'missing');assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);assert(math.abs(hit.y-y)<.01,hit.id..' y '..hit.y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);assert(math.abs(hit.h-hh)<.01,hit.id..' h '..hit.h) end
+  -- The native strip (88 x 595 pt): the script's rectangles, from the bottom: meter box h-139 (fader [46 3 31 124], meter [31 3 13 124]), dB h-160,
+  -- pan h-181, rec S M h-204, output h-224, input h-240, the sends area's keys at h-280; name block 0-40, '+' at 4,44, the racks from 55.
+  at(88,595);eq(#v.bitmaps.missing,0);local k=v.hits
+  box(k.name,0,0,88,40);box(k.ADD_FX,2,42,14,13);box(k.fx1,1,55,82,20)
+  box(k.B_PHASE,9,315,16,16);box(k.I_AUTOMODE,56,315,22,16);box(k.I_RECMON,4,355,16,16);box(k.I_RECINPUT,20,355,64,16);box(k.IO,4,371,76,16)
+  box(k.I_RECARM,4,391,26,20);box(k.I_SOLO,31,391,26,20);box(k.B_MUTE,58,391,26,20);box(k.D_PAN,4,414,80,18)
+  box(k.meter,31,459,13,124);box(k.D_VOL,46,459,31,124)
+  for _,id in ipairs({'FX','I_FXEN','I_RECMODE','INFX','D_WIDTH'}) do eq(k[id],nil) end -- (none on its strip; the inserts are reached through the racks)
+  local loaded={};for _,p in pairs(g.images) do loaded[p:match('([^/]+)%.png$'):gsub('^200_','')]=true end
+  for _,n in ipairs({'bit_plus','bit_mscale','bit_m_minus10','mcp_pan_knob_stack','mcp_vol_knob_stack','mcp_recinput','mcp_fxlist_norm','mcp_solo_off'}) do assert(loaded[n],n) end
+  -- The fader's fill frame follows REAPER's knob curve: 0 dB the middle frame, -4.13 dB frame 53.4 of 120 (measured), +12 dB the last.
+  local F=v.hits.D_VOL.mapping;assert(F)
+  assert(math.abs(F.to_position(1)-.5)<1e-9);assert(math.abs(F.to_position(10^(-4.13/20))*120-53.3)<.2);assert(math.abs(F.to_position(10^(12/20))-1)<1e-9)
+  for _,p in ipairs({.1,.3,.5,.7,.9}) do assert(math.abs(F.to_position(F.to_gain(p))-p)<1e-9) end
+  -- A drag along the fader goes through that curve: from the 0 dB fill's top to the fader's top is +12 dB.
+  local fv=v.hits.D_VOL;g.mouse_x=(fv.x+10)*2;g.mouse_y=fv.fader_y*2;g.mouse_cap=1;v:frame();g.mouse_y=fv.top*2;v:frame();g.mouse_cap=0;v:frame()
+  local wv=h.writes[#h.writes];eq(wv[2],'D_VOL');assert(math.abs(wv[3]-10^(12/20))<1e-6,wv[3]);h.a.values.D_VOL=1;g.mouse_x,g.mouse_y=0,0
+  -- Name block: the track's colour (the theme's grey without one), its 200 grey outline only when selected.
+  local function fills(r,gg,b)
+    local out,cur={}
+    for _,c in ipairs(g.calls) do
+      if c[1]=='set' then cur=c elseif c[1]=='rect' and cur and math.abs(cur[2]*255-r)<1 and math.abs(cur[3]*255-gg)<1 and math.abs(cur[4]*255-b)<1 then out[#out+1]=c end
+    end
+    return out
+  end
+  at(88,595);eq(#fills(87,87,85),2);eq(#fills(200,200,200),4) -- (the name block and the colour bar; the outline's four sides)
+  h.IsTrackSelected=function() return false end;at(88,595);eq(#fills(200,200,200),0);eq(#fills(36,36,36),1);h.IsTrackSelected=nil
+  h.GetTrackColor=function() return 1 end;at(88,595);eq(#fills(204,179,49),2);h.GetTrackColor=function() return 0 end
+  -- Widths, heights and pan modes: the required controls are present, inside the strip and apart; the racks keep three rows (an insert, a
+  -- send and the pinned master send). Short strips first give up the empty send-list room, then shorten the meter box (to 60 pt).
+  for _,hgt in ipairs({340,360,386,400,446,470,522,595,900}) do
+    for _,w in ipairs({66,80,88,122}) do
+      for _,mode in ipairs({3,5,6}) do
+        h.a.values.I_PANMODE=mode;at(w,hgt);k=v.hits
+        local ids={'name','ADD_FX','fx1','output','B_PHASE','I_AUTOMODE','I_RECMON','I_RECINPUT','IO','I_RECARM','I_SOLO','B_MUTE','meter','D_VOL'}
+        for _,id in ipairs(mode==6 and {'D_DUALPANL','D_DUALPANR'} or mode==5 and {'D_PAN','D_WIDTH'} or {'D_PAN'}) do ids[#ids+1]=id end
+        local order={}
+        for _,id in ipairs(ids) do assert(k[id],id..' missing at '..w..'x'..hgt..' mode '..mode);order[#order+1]=k[id] end
+        if k.freeze then order[#order+1]=k.freeze end
+        assert(v.fx_box.rows+v.send_box.rows+1>=3,'racks keep 3 rows at '..w..'x'..hgt..' mode '..mode)
+        for i,a in ipairs(order) do
+          assert(a.x>=0 and a.x+a.w<=w+.01 and a.y>=0 and a.y+a.h<=hgt+.01,a.id..' leaves the strip at '..w..'x'..hgt)
+          for j=i+1,#order do local b=order[j]
+            assert(a.x+a.w<=b.x+.01 or b.x+b.w<=a.x+.01 or a.y+a.h<=b.y+.01 or b.y+b.h<=a.y+.01,a.id..' overlaps '..b.id..' at '..w..'x'..hgt..' mode '..mode)
+          end
+        end
+        assert(k.D_VOL.h>=54,'fader too short at '..hgt)
+      end
+    end
+  end
+  -- Growing the strip never loses a control or a rack row.
+  for _,mode in ipairs({3,5,6}) do
+    h.a.values.I_PANMODE=mode;local seen,rows={},0
+    for hgt=340,900,2 do
+      at(88,hgt);local n=v.fx_box.rows+v.send_box.rows
+      assert(n>=rows,'rack rows drop at '..hgt);rows=n
+      for id in pairs(seen) do assert(v.hits[id],id..' disappears at '..hgt) end
+      for id in pairs(v.hits) do seen[id]=true end
+    end
+  end
+  -- A wider strip: the fields and keys take the extra width, the routing row keeps its 76 pt (its art carries the text), the meter group is centred.
+  h.a.values.I_PANMODE=3;at(122,595);k=v.hits;box(k.D_PAN,4,414,114,18);box(k.IO,4,371,76,16);box(k.I_RECINPUT,20,355,98,16);box(k.B_MUTE,75,391,26,20);box(k.D_VOL,63,459,31,124)
+  -- Pan modes: stereo pan's width and dual pan's right pan take a row under the pan, which lifts the rows above it by 21 pt.
+  h.a.values.I_PANMODE=5;at(88,595);box(v.hits.D_WIDTH,4,414,80,18);box(v.hits.D_PAN,4,393,80,18);box(v.hits.I_RECARM,4,370,26,20)
+  h.a.values.I_PANMODE=6;at(88,595);box(v.hits.D_DUALPANR,4,414,80,18);box(v.hits.D_DUALPANL,4,393,80,18);h.a.values.I_PANMODE=3
+  -- Short strips: at 340 pt the send-list room is gone and the meter box is 84 pt; at 316 its shortest, 60 pt, with three rack rows left.
+  -- The racks still act (an insert opens, solo toggles through its own hit box).
+  at(88,316);box(v.hits.D_VOL,46,316-139+70+3,31,54);eq(v.fx_box.rows+v.send_box.rows+1,3)
+  at(88,340);k=v.hits;box(k.D_VOL,46,340-139+46+3,31,78);box(k.B_PHASE,9,340-134-84+2,16,16)
+  local b0=#h.writes;g.mouse_x,g.mouse_y=0,0;k.fx1.action(8);assert(#h.writes>b0,'a rack row acts on a short strip')
+  local hit=v.hits.I_SOLO;g.mouse_x=(hit.x+5)*2;g.mouse_y=(hit.y+5)*2;g.mouse_cap=1;v:frame();g.mouse_cap=0;v:frame()
+  eq(h.writes[#h.writes][2],'I_SOLO');g.mouse_x,g.mouse_y=0,0
+  -- The '+' adds an FX (the Inspector's own add-FX path); the -10 dB key is the theme's custom action, drawn but inert.
+  at(88,595);assert(v.hits.ADD_FX.action);for id in pairs(v.hits) do assert(not id:lower():match('minus'),id) end
+  -- Master as the output strip, from its own macro: name block, inserts only, automation, its disabled record key (drawn, inert), S, M, pan,
+  -- dB and the meter box; no polarity, input, output or arm.
+  v.options.output_strip=true
+  for _,hgt in ipairs({340,446,595,900}) do
+    at(176,hgt);k=v.hits
+    for _,id in ipairs({'ADD_FX','fx1','I_AUTOMODE','I_SOLO','B_MUTE','D_PAN','D_VOL','meter'}) do assert(k['out:'..id],id..' missing on the master at '..hgt) end
+    for _,id in ipairs({'I_RECARM','I_RECMON','I_RECINPUT','IO','B_PHASE','name','output','send1'}) do eq(k['out:'..id],nil) end
+    local order={}
+    for id,a in pairs(k) do if id:match('^out:') and not id:match('^out:fx') then order[#order+1]=a end end
+    for i,a in ipairs(order) do
+      assert(a.x>=88-.01 and a.x+a.w<=176+.01 and a.y+a.h<=hgt+.01,a.id..' leaves the master at '..hgt)
+      for j=i+1,#order do local b=order[j]
+        assert(a.x+a.w<=b.x+.01 or b.x+b.w<=a.x+.01 or a.y+a.h<=b.y+.01 or b.y+b.h<=a.y+.01,a.id..' overlaps '..b.id..' on the master at '..hgt)
+      end
+    end
+  end
+  at(176,595);k=v.hits
+  box(k['out:I_AUTOMODE'],88+56,315,22,16);box(k['out:I_SOLO'],88+31,391,26,20);box(k['out:B_MUTE'],88+58,391,26,20)
+  box(k['out:D_PAN'],88+4,414,80,18);box(k['out:D_VOL'],88+46,459,31,124);box(k['out:meter'],88+31,459,13,124)
+  v.options.output_strip=false
+  -- Recognised by its script: one changed rectangle leaves it generic.
+  local changed,n=theme.rtconfig:gsub('set mcp%.volume %+ %[0 bitMBoxY%] %* Scale %+ %[46 3 31 124%]','set mcp.volume + [0 bitMBoxY] * Scale + [46 3 30 124]')
+  assert(n==1);os.execute('mkdir -p \"'..env.cache..'/changed\"')
+  local f2=assert(io.open(env.cache..'/changed/rtconfig.txt','w'));f2:write(changed);f2:close()
+  eq(assert(Theme.resolve(env.cache..'/changed',env)).layout,'generic')
+end)
+
 test('Horizon (Dark and Light): lists from the top, rows from the bottom, the meter and fader taking what is left, one script for both editions', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
@@ -1811,6 +2063,7 @@ test('Default 7 derivatives are detected by normal mixer structure', function()
     'Default_7.0_WT_TheAntiTheme_custom.ReaperTheme','Default_7_Dark_7.ReaperTheme',
     'LCS_Flat-7.ReaperThemeZip','MK_Colored_Stripes_v5.3.ReaperThemeZip'}) do
     local theme=assert(Theme.resolve(h.GetResourcePath()..'/ColorThemes/'..name,env));assert(theme.layout=='default7',name)
+    eq(theme.tk,nil) -- (TK Theme's own strip is recognised from statements none of them have)
   end
 end)
 
