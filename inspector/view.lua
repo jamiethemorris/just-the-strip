@@ -358,10 +358,13 @@ function M:input_menu(s)
 end
 -- Mirrors the order of REAPER's own slot menu. Entries REAPER offers no script access to
 -- (quick add, FX chains, replace, multi-mono, embedded UI, parameter panel) are left out.
-function M:fx_menu(s,fx,row)
+function M:fx_menu(s,fx,slot)
   local m,r=self.model,self.r
   local n=#s.fx
-  local items={{'Add FX...',function() self:add_fx(s) end},{''},{'Add container',function() m:add_container(s) end}}
+  local empty_target=(not fx) and s.fx_empty_slots and slot or nil
+  local items={{'Add FX...',function() self:add_fx(s,empty_target) end}}
+  if fx then items[#items+1]={'Replace FX...',function() self.root.keep_focus=true;m:fx_replace_start(s,fx) end} end
+  items[#items+1]={''};items[#items+1]={'Add container',function() m:add_container(s,empty_target) end}
   if fx then
     local par=0
     if r.TrackFX_GetNamedConfigParm then local ok,v=r.TrackFX_GetNamedConfigParm(s.track,fx.index,'parallel');par=ok and tonumber(v) or 0 end
@@ -371,7 +374,7 @@ function M:fx_menu(s,fx,row)
   end
   items[#items+1]={''}
   local at=fx and fx.index+1 or n
-  items[#items+1]={'Paste FX',m.clip and function() m:fx_paste(s,at) end}
+  items[#items+1]={'Paste FX',m.clip and function() m:fx_paste(s,at,empty_target) end}
   if fx then
     items[#items+1]={'Copy FX',function() m:fx_copy(s,fx,false) end}
     items[#items+1]={'Cut FX',function() m:fx_copy(s,fx,true) end}
@@ -393,15 +396,21 @@ function M:fx_menu(s,fx,row)
     items[#items+1]={'Bypass FX slot for selected tracks',function() m:fx_slot_bypass(s,fx,false) end}
     items[#items+1]={'Bypass FX slot for all tracks',function() m:fx_slot_bypass(s,fx,true) end}
   end
+  if s.fx_empty_slots_avail then
+    items[#items+1]={''}
+    items[#items+1]={'Allow empty slots in TCP/MCP FX lists',function() m:toggle_fx_empty_slots(s) end,checked=s.fx_empty_slots}
+  end
   self:menu(items)
 end
-function M:add_fx(s)
-  local _,why=self.model:add_fx(s)
-  if why=='chain' then self:note('Click this track in REAPER once for the Add FX window') end
+function M:add_fx(s,target_slot)
+  self.root.keep_focus=true
+  if target_slot~=nil and s.fx_empty_slots then self.model:fx_add_at_slot_start(s,target_slot)
+  else self.model:add_fx(s) end -- falling back to the FX chain still works, so it is not announced
 end
 function M:show_routing(s)
   local ok,why=self.model:routing(s)
-  if not ok and why=='touch' then self:note('Click this track in REAPER once, then retry') end
+  if ok then self.root.keep_focus=true
+  elseif why=='touch' then self:note('Click this track in REAPER once, then retry') end
 end
 function M:send_menu(s,send)
   local m=self.model;local targets={}
@@ -475,9 +484,33 @@ local function pan_label(v)
   local pct=math.floor(math.abs(v)*100+.5)
   return pct==0 and 'center' or (pct..'%'..(v<0 and 'L' or 'R'))
 end
+local PAN_MODES={{'Project default',-1},{'Classic 3.x balance',0},{'Stereo balance / mono pan',3},{'Stereo pan',5},{'Dual pan',6}}
+local PAN_LAWS={{'Project default',-1},{'+0.0 dB',1},{ '-2.5 dB',10^(-2.5/20)},{'-3.0 dB',10^(-3/20)},{'-4.5 dB',10^(-4.5/20)},
+  {'-6.0 dB',.5},{'-3.0 dB (gain comp.)',10^(3/20)},{'-6.0 dB (gain comp.)',2}}
+function M:pan_menu(s)
+  local m=self.model;local mode=math.floor(s.I_PANMODE or -1);local law=s.D_PANLAW or -1
+  local items={}
+  for _,p in ipairs(PAN_MODES) do
+    items[#items+1]={'Pan mode: '..p[1],function() m:set(s,'I_PANMODE',p[2]) end,checked=mode==p[2]}
+  end
+  items[#items+1]={''}
+  for _,l in ipairs(PAN_LAWS) do
+    local same=l[2]<0 and law<0 or (l[2]>0 and law>0 and math.abs(law-l[2])<.005)
+    items[#items+1]={'Pan law: '..l[1],function() m:set(s,'D_PANLAW',l[2]) end,checked=same}
+  end
+  items[#items+1]={''}
+  if mode==6 then
+    items[#items+1]={'Reset L/R pan',function() m:set(s,'D_DUALPANL',-1);m:set(s,'D_DUALPANR',1) end}
+  else
+    items[#items+1]={'Reset pan to center',function() m:set(s,'D_PAN',0) end}
+    if mode==5 then items[#items+1]={'Reset width to 100%',function() m:set(s,'D_WIDTH',1) end} end
+  end
+  self:menu(items)
+end
 function M:pan_hit(s,key,x,y,w,h,span)
   local hit=self:hit(key,x,y,w,h)
   hit.kind,hit.token,hit.pan_span=key,s,span
+  hit.menu=function() self:pan_menu(s) end
 end
 function M:pan_cap(name,cx,cy,fallback,last)
   local bm=self.bitmaps
@@ -3849,7 +3882,8 @@ function M:strip(s,W,H)
   end
   -- A full rack scrolls one row past its last entry, so an empty slot to add into is always reachable.
   local function overflow(count,rows) return rows>0 and count>=rows and count-rows+1 or 0 end
-  self.fx_offset=clamp(self.fx_offset,0,overflow(#s.fx,fxrows))
+  local fxcount=s.fx_slot_count or #s.fx
+  self.fx_offset=clamp(self.fx_offset,0,overflow(fxcount,fxrows))
   self.send_offset=clamp(self.send_offset,0,overflow(#s.sends,sendrows))
   -- Scrollbar in the rack's right margin, shown only while the rack is full.
   local function scrollbar(id,count,rows,offset,y,row)
@@ -3872,7 +3906,8 @@ function M:strip(s,W,H)
     else bm:draw('mcp_fxlist_bg',0,self.ox,Y0,W-edge,fxrows*row,self.scale,true) end
   end
   for i=1,fxrows do
-    local fx=s.fx[i+self.fx_offset];local y=Y0+(i-1)*row
+    local slot=i+self.fx_offset-1
+    local fx=(s.fx_slots or s.fx)[slot+1];local y=Y0+(i-1)*row
     local art=fx and (fx.offline and 'mcp_fxlist_off' or fx.enabled and 'mcp_fxlist_norm' or 'mcp_fxlist_byp') or 'mcp_fxlist_empty'
     local hover=inside({x=0,y=y,w=W,h=row},self.mx,self.my)
     if nv then if fx then self:sprite(art,hover and 1 or 0,0,y,W,row) end -- the art's own transparent edges make the cell's inset; an empty slot draws none
@@ -3883,22 +3918,23 @@ function M:strip(s,W,H)
       local c=fx.offline and col('mcp_fx_offlined',{156,58,58}) or fx.enabled and col('mcp_fx_normal',{216,216,216}) or col('mcp_fx_bypassed',{160,126,59})
       local left=nv and 1 or md and 4 or cx and 3 or fm and (ix and 4 or 5) or hz and 1.5 or imp and 3 or ptl and 3 or rtl and 16 or rll and (d34 and 3 or 6) -- these themes align insert names left, as their mixers do
       self:text(fx.label or fx.name,left or 7.5,y+(nv and .5 or -.5),W-(left and left+5 or 19.5),row,c,'list',(left and (not rll or d34)) and 0 or 1) -- (Echolot centres them, margin .5)
-      self:hit('fx'..i,0,y,W,row,function(cap)
+      local fxhit=self:hit('fx'..i,0,y,W,row,function(cap)
         -- same modifiers as the mixer: Shift bypass, Alt delete, Cmd chain, Shift+Cmd offline, Alt+Shift(+Cmd) slot on selected (all) tracks
         local shift,cmd,alt=(cap&8)~=0,(cap&4)~=0,(cap&16)~=0
         if alt and shift then m:fx_slot_bypass(s,fx,cmd)
         elseif alt then m:fx_edit(s,fx,'delete')
         elseif shift and cmd then m:fx_edit(s,fx,'offline')
         elseif shift then m:fx_edit(s,fx,'bypass')
-        elseif cmd then m:fx_chain(s,fx)
-        else m:open_fx(s,fx) end
-      end,function() self:fx_menu(s,fx) end)
+        elseif cmd then self.root.keep_focus=true;m:fx_chain(s,fx)
+        else self.root.keep_focus=true;m:open_fx(s,fx) end
+      end,function() self:fx_menu(s,fx,slot) end)
+      fxhit.grab={kind='fx',token=s,fx=fx,label=fx.label or fx.name} -- dragged: reorder, or move/copy into the other strip's rack
     else
-      self:hit('fxadd'..i,0,y,W,row,function() self:add_fx(s) end,function() self:fx_menu(s) end)
+      self:hit('fxadd'..i,0,y,W,row,function() self:add_fx(s,s.fx_empty_slots and slot or nil) end,function() self:fx_menu(s,nil,slot) end)
     end
   end
-  self.fx_box={x=RX,y=Y0,w=W,h=fxrows*row,rows=fxrows}
-  scrollbar('fx_bar',#s.fx,fxrows,self.fx_offset,Y0,row)
+  self.fx_box={x=RX,y=Y0,w=W,h=fxrows*row,rows=fxrows,row=row}
+  scrollbar('fx_bar',fxcount,fxrows,self.fx_offset,Y0,row)
   local sep=Y0+fxrows*row+(fm and 0 or hz and 3 or .5)
   if n>0 and not s.master then self:rect(0,sep,W,1,{255,255,255,26}) end
   local sy=sep+(fm and 4.5 or hz and 4 or 3.5)
@@ -3932,7 +3968,7 @@ function M:strip(s,W,H)
         local f=clamp(math.floor(self.mapping.to_position(send.volume)*(frames-1)+.5),0,frames-1)
         bm:blit(knob,knob.x,knob.y+f*knob.w,knob.w,knob.w,self:pxx(W-21),self:px(y+1.5+(srow-row)/2),self:px(14),self:px(14),true)
       end
-      self:hit('send'..i,0,y,W,srow,function(cap)
+      local sendhit=self:hit('send'..i,0,y,W,srow,function(cap)
         local shift,cmd,alt=(cap&8)~=0,(cap&4)~=0,(cap&16)~=0
         if alt and shift then m:send_slot_mute(s,send,cmd)
         elseif alt then m:send_edit(s,send,'remove')
@@ -3941,8 +3977,17 @@ function M:strip(s,W,H)
           self.root.choice[s.guid]=send.dest -- show this send's destination in the output strip
         else self:show_routing(s) end
       end,function() self:send_menu(s,send) end)
+      if send.kind=='send' or send.kind=='hw' then sendhit.grab={kind='send',token=s,send=send} end -- audio sends: drag for level, double-click for routing
       if not s.owner and self.root.shown_send and self.root.shown_send.index==send.index and send.kind=='send' then
         self:rect(2.5,y+2,1.5,srow-4,c) -- marks the send whose destination the output strip shows
+      end
+      local dr=self.root.drag -- live level while this row is being dragged
+      if dr and dr.moved and dr.value and dr.hit.id==sendhit.id then
+        local g,text=self.g,dr.value<=0 and '-inf' or ('%.1f dB'):format(db(dr.value))
+        g.setfont(5);local tw=g.measurestr(text)/self.scale+6
+        local bx=math.max(sl,W-tw-3)
+        self:rect(bx,y+1,tw,srow-2,{18,18,18,235})
+        self:text(text,bx,y,tw,srow,{255,255,255},'sends',1)
       end
     else
       self:send_knob(nil,y,W,srow)
@@ -4289,19 +4334,155 @@ function M:meter(s,m,colors)
   end
   self:hit('meter',m.x,m.y,m.w,m.h,function() self.peak=0 end)
 end
+-- Press-and-drag controls (FX slots, audio send rows). Their click is held back until the button is released, so that a
+-- drag never also floats the plug-in or switches the output strip; a drag starts once the pointer has travelled 4 pt.
+local DRAG_START,SEND_TRAVEL=4,120
+function M:grab_start(hit,double,cap)
+  local gr=hit.grab
+  local ok=(cap&16)==0 and (gr.kind~='fx' or (cap&8)==0) -- Alt (and, on FX, Shift) clicks are the mixer's own edits, never drags
+  self.drag={grab=gr,hit=hit,token=gr.token,x=self.mx,y=self.my,cap=cap,mods=cap,double=double,ok=ok,moved=false}
+  if gr.kind=='send' then self.drag.pos=self.mapping.to_position(gr.send.volume);self.drag.last_y=self.my end
+end
+-- Which FX rack (inspected or output strip) the pointer is over, and the slot/position a drop there would land at.
+function M:fx_target()
+  for _,v in ipairs({self,self.out_snapshot and self.out or nil}) do
+    local snap=v==self and self.snapshot or self.out_snapshot
+    local box=v.fx_box
+    if snap and box and box.row and inside(box,v.mx,v.my) then
+      if snap.fx_empty_slots then
+        local r=math.max(0,math.floor((v.my-box.y)/box.row)+v.fx_offset)
+        local occ=(snap.fx_slots or snap.fx)[r+1]
+        if not occ then
+          return {view=v,snap=snap,target_slot=r} -- drop directly into this empty slot
+        end
+        local after=((v.my-box.y)%box.row)>=box.row*.5
+        return {view=v,snap=snap,slot=occ.index+(after and 1 or 0),line_row=r+(after and 1 or 0),
+          insert_slot=after and -1 or r}
+      end
+      return {view=v,snap=snap,slot=clamp(math.floor((v.my-box.y)/box.row+.5)+v.fx_offset,0,#snap.fx)}
+    end
+  end
+end
+-- One frame of a held (or just released) press. False: the drag has gone stale and is cancelled.
+function M:grab_update(d,cap,released)
+  local gr=d.grab
+  if not released then d.mods=cap end
+  if not d.moved then
+    if not d.ok or (self.mx-d.x)^2+(self.my-d.y)^2<DRAG_START^2 then return true end
+    d.moved=true
+  end
+  if gr.kind=='fx' then
+    d.copy=(d.mods&4)~=0
+    d.target=self:fx_target()
+    return self.model:fx_ok(gr.token,gr.fx)
+  end
+  local fine=(d.mods&8)~=0 and .1 or 1
+  d.pos=clamp(d.pos+(d.last_y-self.my)/SEND_TRAVEL*fine,0,1);d.last_y=self.my
+  d.value=self.mapping.to_gain(d.pos)
+  return self.model:send_volume(gr.token,gr.send,d.value)
+end
+function M:grab_finish(d)
+  local gr=d.grab;self.redraw=true
+  if d.moved then
+    local t=d.target
+    if gr.kind=='fx' and t and self.model:valid(t.snap) then
+      self.model:fx_move(gr.token,gr.fx,t.snap,t.slot,d.copy,t.target_slot,t.insert_slot)
+    end
+  elseif d.double and gr.kind=='send' and (d.cap&(4|8|16))==0 then
+    self.last_click=nil;self:show_routing(gr.token) -- double-click: REAPER's routing window
+  elseif d.hit.action then d.hit.action(d.cap) end
+end
+-- Drawn over both strips while an FX is being dragged: the insertion line (or empty-slot highlight) under the pointer, and what is being done.
+function M:drag_feedback()
+  local d=self.drag
+  if not d or not d.grab or d.grab.kind~='fx' or not d.moved then return end
+  local t=d.target
+  if t then
+    local v,box=t.view,t.view.fx_box
+    if t.target_slot~=nil then
+      local y=box.y+(t.target_slot-v.fx_offset)*box.row
+      v:rect(box.x,y,box.w,box.row,{90,185,255,48})
+      v:rect(box.x,y,box.w,1,{90,185,255,220});v:rect(box.x,y+box.row-1,box.w,1,{90,185,255,220})
+      v:rect(box.x,y,1,box.row,{90,185,255,220});v:rect(box.x+box.w-1,y,1,box.row,{90,185,255,220})
+    else
+      local row_idx=t.line_row~=nil and t.line_row or t.slot
+      local y=clamp(box.y+(row_idx-v.fx_offset)*box.row-1,box.y,box.y+math.max(box.h-2,0))
+      v:rect(box.x,y,box.w,2,{90,185,255})
+    end
+  end
+  local g=self.g
+  local text=(d.copy and '+ Copy: ' or 'Move: ')..tostring(d.grab.label)
+  g.setfont(1);local w=math.min(g.measurestr(text)/self.scale+12,self.width-4)
+  local x=clamp(self.mx+12,2,math.max(2,self.width-w-2));local y=clamp(self.my+14,2,math.max(2,self.height-20))
+  self:rect(x-1,y-1,w+2,20,{90,185,255,230});self:rect(x,y,w,18,{24,24,26,242})
+  self:text(text,x+6,y,w-12,18,{235,240,245},'main',0)
+end
+function M:clear_tooltip()
+  if self.tip_text and self.r.TrackCtl_SetToolTip then self.r.TrackCtl_SetToolTip('',0,0,true) end
+  self.tip_text=nil
+end
+-- Native REAPER tooltip while hovering or dragging an audio send row (matches the mixer's "Send: Track N 'Name': -3.04dB").
+function M:update_tooltip()
+  local r=self.r
+  if not r.TrackCtl_SetToolTip then return end
+  local d=self.drag;local send,vol,dragging
+  if d and d.grab and d.grab.kind=='send' and d.moved then
+    send,vol,dragging=d.grab.send,d.value or d.grab.send.volume,true
+  elseif not d and self.mx>=0 and self.mx<=self.width and self.my>=0 and self.my<=self.height then
+    for i=#self.order,1,-1 do
+      local hit=self.order[i]
+      if inside(hit,self.mx,self.my) then
+        if hit.grab and hit.grab.kind=='send' then send,vol=hit.grab.send,hit.grab.send.volume end
+        break
+      end
+    end
+  end
+  if not send then self:clear_tooltip();return end
+  local v=db(vol or 0)
+  local dbstr=v<=-150 and '-inf' or ('%.2fdB'):format(v)
+  local tip
+  if send.kind=='send' then
+    if send.dest_num and send.dest_num>0 then tip=("Send: Track %d '%s': %s"):format(send.dest_num,send.name or '',dbstr)
+    else tip=("Send: '%s': %s"):format(send.name or '',dbstr) end
+  else
+    tip=('Hardware: %s: %s'):format(send.name or '',dbstr)
+  end
+  if send.mute then tip=tip..' [Muted]' end
+  -- Refresh every frame while hovered or dragged so REAPER's own UI tooltips cannot overwrite it.
+  local sx,sy=0,0
+  if r.GetMousePosition then sx,sy=r.GetMousePosition()
+  elseif self.g.clienttoscreen then sx,sy=self.g.clienttoscreen(self.g.mouse_x or 0,self.g.mouse_y or 0) end
+  r.TrackCtl_SetToolTip(tip,math.floor((sx or 0)+16),math.floor((sy or 0)+16),true)
+  self.tip_text=tip
+end
+-- Return keyboard focus to REAPER's main window after Inspector interactions so Spacebar and global shortcuts keep working.
+-- Uses js_ReaScriptAPI or SWS when installed (neither is required), falling back to REAPER's built-in SetCursorContext.
+function M:return_focus()
+  local r=self.r
+  if r.GetMainHwnd then
+    if r.JS_Window_SetFocus then r.JS_Window_SetFocus(r.GetMainHwnd());return end
+    if r.BR_Win32_SetFocus then r.BR_Win32_SetFocus(r.GetMainHwnd());return end
+  end
+  if r.SetCursorContext then r.SetCursorContext(1,nil) end
+end
 function M:input(s)
   local g=self.g
   local cap=g.mouse_cap or 0;local pressed=(cap&1)~=0 and (self.prev_cap&1)==0
+  local released=(cap&1)==0 and (self.prev_cap&1)~=0
   if self.drag and not self.model:valid(self.drag.token) then self.drag=nil end
   local function target()
     for i=#self.order,1,-1 do if inside(self.order[i],self.mx,self.my) then return self.order[i] end end
   end
   if (cap&2)~=0 and (self.prev_cap&2)==0 then
-    self.drag=nil
+    self.drag=nil;self:clear_tooltip()
     local hit=target()
     g.x,g.y=g.mouse_x or 0,g.mouse_y or 0 -- menus open at the pointer
+    self.keep_focus=nil
     if hit and hit.menu then hit.menu() elseif self.options.menu then self.options.menu() end
+    if not self.keep_focus then self:return_focus() end
+    self.keep_focus=nil
   elseif pressed then
+    self.keep_focus=nil
     local hit=target()
     if hit then
       local id=hit.id;local now=self.r.time_precise()
@@ -4316,11 +4497,14 @@ function M:input(s)
           self.drag={kind=kind,token=tok,hit=hit,x=self.mx,y=self.my,initial=tok[kind],
             offset=kind=='D_VOL' and math.abs(self.my-hit.fader_y)<22 and self.my-hit.fader_y or 0}
         end
-      elseif double and hit.double then self.last_click=nil;hit.double()
+      elseif hit.grab then self:grab_start(hit,double,cap)
+      elseif double and hit.double then self.last_click=nil;self.keep_focus=true;hit.double()
       elseif hit.action then hit.action(cap) end
     end
   end
-  if (cap&1)~=0 and self.drag then
+  if (cap&1)~=0 and self.drag and self.drag.grab then
+    if not self:grab_update(self.drag,cap,false) then self.drag=nil end
+  elseif (cap&1)~=0 and self.drag then
     local d=self.drag;local fine=(cap&8)~=0 and .1 or 1;local value
     if d.hit.pan_span then value=d.initial+(self.mx-d.x)*2/d.hit.pan_span*fine
     elseif d.kind~='D_VOL' then value=d.initial+((self.mx-d.x)-(self.my-d.y))/50*fine
@@ -4328,7 +4512,15 @@ function M:input(s)
     else value=self.mapping.to_gain((d.hit.bottom-self.my+d.offset)/(d.hit.bottom-d.hit.top)) end
     if not self.model:set(d.token,d.kind,value) then self.drag=nil end
   end
-  if (cap&1)==0 then self.drag=nil end
+  if (cap&1)==0 then
+    local d=self.drag
+    if d and d.grab and self:grab_update(d,cap,true) then self:grab_finish(d) end -- released: drop it, or it was a click after all
+    self.drag=nil
+    if released then
+      if not self.keep_focus then self:return_focus() end
+      self.keep_focus=nil
+    end
+  end
   local wheel=g.mouse_wheel or 0
   if wheel~=0 then
     for _,v in ipairs({self,self.out_snapshot and self.out or nil}) do -- each strip scrolls its own racks
@@ -4360,11 +4552,17 @@ function M:frame()
     if self.bitmaps then self.bitmaps:clear() end
     self.bitmaps=Bitmaps.new(g,self.theme,density,full)
   end
+  self.model:poll_replace();self.model:poll_add()
   local s=self.model:snapshot()
   if (s and s.guid)~=self.last_guid or (s and s.project)~=self.last_project then
     self.held={-150,-150};self.peak=0;self.fx_offset=0;self.send_offset=0
     self.last_guid=s and s.guid;self.last_project=s and s.project
   end
-  self.snapshot=s;g.dest=-1;self:draw(s);self:input(s);g.update();return s
+  self.snapshot=s;g.dest=-1;self:draw(s);self:input(s)
+  if self.redraw then -- a click or drop that acts on release shows its result in this very frame
+    self.redraw=nil;s=self.model:snapshot();self.snapshot=s;self:draw(s)
+  end
+  self:drag_feedback();self:update_tooltip()
+  g.update();return s
 end
 return M

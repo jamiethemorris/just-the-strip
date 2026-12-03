@@ -48,20 +48,69 @@ function M:output_snapshot(owner,track)
   local s=self:read(owner.project,track,r.GetTrackGUID(track))
   s.owner=owner;return s
 end
+local FX_EMPTY_SLOTS_CMD=40147 -- REAPER 7.75+: "Options: Allow empty slots in TCP/MCP FX lists"
+function M:fx_empty_slots_state()
+  local r=self.r
+  if not r.GetToggleCommandStateEx then return false,false end
+  local st=r.GetToggleCommandStateEx(0,FX_EMPTY_SLOTS_CMD)
+  return st==1,st>=0
+end
+function M:fx_slot(t,idx)
+  local r=self.r
+  if r.TrackFX_GetNamedConfigParm then
+    local ok,v=r.TrackFX_GetNamedConfigParm(t,idx,'chain_index_to_slot')
+    local n=ok and tonumber(v) or nil
+    if n then return math.floor(n) end
+  end
+  return idx
+end
+function M:set_slot_hint(t,idx,slot)
+  if self.r.TrackFX_SetNamedConfigParm then
+    self.r.TrackFX_SetNamedConfigParm(t,idx,'slot_hint',tostring(slot))
+  end
+end
+-- Pin every other FX on `t` to its current effective slot so removing or moving one leaves its slot empty.
+function M:pin_fx_slots(t,skip_idx)
+  local r=self.r
+  if not r.TrackFX_SetNamedConfigParm then return end
+  local slots,n={},r.TrackFX_GetCount(t)
+  for i=0,n-1 do if i~=skip_idx then slots[i]=self:fx_slot(t,i) end end
+  for i=0,n-1 do if slots[i]~=nil then r.TrackFX_SetNamedConfigParm(t,i,'slot_hint',tostring(slots[i])) end end
+end
+function M:chain_index_for_slot(t,target_slot,skip_idx)
+  local r=self.r;local pos=0
+  for i=0,r.TrackFX_GetCount(t)-1 do
+    if i~=skip_idx and self:fx_slot(t,i)<target_slot then pos=pos+1 end
+  end
+  return pos
+end
+function M:toggle_fx_empty_slots(token)
+  local r=self.r
+  if not self:valid(token) or not r.Main_OnCommandEx then return false end
+  r.Main_OnCommandEx(FX_EMPTY_SLOTS_CMD,0,token.project);return true
+end
 function M:read(p,t,guid)
   local r=self.r;local _,name=r.GetTrackName(t)
-  local s={project=p,track=t,guid=guid,epoch=self.epoch,name=name,color=r.GetTrackColor(t),fx={},sends={},peaks={}}
+  local s={project=p,track=t,guid=guid,epoch=self.epoch,name=name,color=r.GetTrackColor(t),fx={},fx_slots={},sends={},peaks={}}
   s.master=r.GetMasterTrack~=nil and r.GetMasterTrack(p)==t
   s.parent=not s.master and r.GetParentTrack and r.GetParentTrack(t) or nil
-  for _,k in ipairs({'D_VOL','D_PAN','D_WIDTH','D_DUALPANL','D_DUALPANR','B_MUTE','I_SOLO','B_PHASE','I_RECARM','I_RECMON','IP_TRACKNUMBER','I_RECINPUT',
+  for _,k in ipairs({'D_VOL','D_PAN','D_WIDTH','D_DUALPANL','D_DUALPANR','D_PANLAW','B_MUTE','I_SOLO','B_PHASE','I_RECARM','I_RECMON','IP_TRACKNUMBER','I_RECINPUT',
     'I_PANMODE','I_AUTOMODE','I_FXEN','I_RECMODE','B_MAINSEND','I_MIDIHWOUT'}) do
     s[k]=r.GetMediaTrackInfo_Value(t,k)
   end
+  local empty_slots,empty_avail=self:fx_empty_slots_state()
+  s.fx_empty_slots=empty_slots;s.fx_empty_slots_avail=empty_avail
+  local max_slot=-1
   for i=0,r.TrackFX_GetCount(t)-1 do
     local _,n=r.TrackFX_GetFXName(t,i,'')
-    s.fx[#s.fx+1]={index=i,guid=r.TrackFX_GetFXGUID(t,i),name=n,label=M.fx_label(n),
+    local slot=empty_slots and self:fx_slot(t,i) or i
+    if slot<=max_slot then slot=max_slot+1 end
+    local fx={index=i,slot=slot,guid=r.TrackFX_GetFXGUID(t,i),name=n,label=M.fx_label(n),
       enabled=r.TrackFX_GetEnabled(t,i),offline=r.TrackFX_GetOffline(t,i)}
+    s.fx[#s.fx+1]=fx;s.fx_slots[slot+1]=fx
+    max_slot=slot
   end
+  s.fx_slot_count=max_slot+1
   -- Rack order follows the mixer: hardware outputs, the MIDI hardware output, then track sends.
   local hw=r.GetTrackNumSends(t,1)
   for i=0,hw-1 do
@@ -75,7 +124,9 @@ function M:read(p,t,guid)
   end
   for i=0,r.GetTrackNumSends(t,0)-1 do
     local _,n=r.GetTrackSendName(t,hw+i,'')
-    s.sends[#s.sends+1]={kind='send',index=i,name=n,dest=self:send_dest(t,i),
+    local dest=self:send_dest(t,i)
+    local dest_num=dest and self:is_track(p,dest) and math.floor(r.GetMediaTrackInfo_Value(dest,'IP_TRACKNUMBER') or 0) or nil
+    s.sends[#s.sends+1]={kind='send',index=i,name=n,dest=dest,dest_num=dest_num,
       volume=r.GetTrackSendInfo_Value(t,0,i,'D_VOL'),mute=r.GetTrackSendInfo_Value(t,0,i,'B_MUTE')~=0}
   end
   s.freeze=math.floor(r.GetMediaTrackInfo_Value(t,'I_FREEZECOUNT') or 0) -- how many freezes the track holds (0: not frozen)
@@ -124,7 +175,7 @@ function M:edit(token,label,fn)
   if result~=false then r.TrackList_AdjustWindows(false);r.UpdateArrange() end
   return result~=false
 end
-local bounds={D_VOL={0,MAX_GAIN},D_PAN={-1,1},B_MUTE={0,1},I_SOLO={0,1},B_PHASE={0,1},I_RECARM={0,1},I_RECMON={0,2},
+local bounds={D_VOL={0,MAX_GAIN},D_PAN={-1,1},D_PANLAW={-1,2.5},I_PANMODE={-1,6},B_MUTE={0,1},I_SOLO={0,1},B_PHASE={0,1},I_RECARM={0,1},I_RECMON={0,2},
   I_FXEN={0,1},B_MAINSEND={0,1},I_AUTOMODE={0,5},I_RECMODE={0,16},I_RECINPUT={-1,8191}}
 local pan={D_PAN=true,D_WIDTH=true,D_DUALPANL=true,D_DUALPANR=true}
 for k in pairs(pan) do bounds[k]={-1,1} end
@@ -136,7 +187,7 @@ function M:set(token,key,value)
       or ((key=='D_DUALPANL' or key=='D_DUALPANR') and mode~=6) then return false end
   end
   value=clamp(value,bounds[key][1],bounds[key][2])
-  if key~='D_VOL' and not pan[key] then value=math.floor(value) end
+  if key~='D_VOL' and key~='D_PANLAW' and not pan[key] then value=math.floor(value) end
   local r=self.r
   if r.GetMediaTrackInfo_Value(token.track,key)==value then return true end
   return self:edit(token,key,function() return r.SetMediaTrackInfo_Value(token.track,key,value) end)
@@ -219,7 +270,13 @@ function M:fx_edit(token,fx,what)
   local r,t,i=self.r,token.track,fx.index
   if what=='bypass' then return self:edit(token,'FX bypass',function() r.TrackFX_SetEnabled(t,i,not r.TrackFX_GetEnabled(t,i)) end) end
   if what=='offline' then return self:edit(token,'FX offline',function() r.TrackFX_SetOffline(t,i,not r.TrackFX_GetOffline(t,i)) end) end
-  if what=='delete' then return self:edit(token,'remove FX',function() return r.TrackFX_Delete(t,i) end) end
+  if what=='delete' then
+    local keep_slots=self:fx_empty_slots_state()
+    return self:edit(token,'remove FX',function()
+      if keep_slots then self:pin_fx_slots(t,i) end
+      return r.TrackFX_Delete(t,i)
+    end)
+  end
   return false
 end
 function M:fx_parallel(token,fx,mode)
@@ -241,9 +298,21 @@ function M:fx_rename(token,fx,name)
   if not self:fx_ok(token,fx) or type(name)~='string' or not self.r.TrackFX_SetNamedConfigParm then return false end
   return self:edit(token,'rename FX',function() return self.r.TrackFX_SetNamedConfigParm(token.track,fx.index,'renamed_name',name) end)
 end
-function M:add_container(token)
+function M:add_container(token,target_slot)
   if not self:valid(token) then return false end
-  return self:edit(token,'add container',function() return self.r.TrackFX_AddByName(token.track,'Container',false,-1)>=0 end)
+  self.pending_add=nil
+  local r=self.r;local slotted=target_slot~=nil and self:fx_empty_slots_state()
+  return self:edit(token,'add container',function()
+    local idx=r.TrackFX_AddByName(token.track,'Container',false,-1)
+    if idx<0 then return false end
+    if slotted then
+      local slot=math.max(0,math.floor(target_slot))
+      local dest=self:chain_index_for_slot(token.track,slot,idx)
+      if idx~=dest then r.TrackFX_CopyToTrack(token.track,idx,token.track,dest,true) end
+      self:set_slot_hint(token.track,dest,slot)
+    end
+    return true
+  end)
 end
 -- The Inspector's own FX clipboard (REAPER's is not reachable from scripts). It remembers the
 -- source by track pointer and FX GUID and looks the slot up again when pasting.
@@ -251,16 +320,70 @@ function M:fx_copy(token,fx,cut)
   if not self:fx_ok(token,fx) then return false end
   self.clip={project=token.project,track=token.track,guid=fx.guid,cut=cut==true};return true
 end
-function M:fx_paste(token,position)
+function M:fx_paste(token,position,target_slot)
   local c,r=self.clip,self.r
   if not c or not self:valid(token) or c.project~=token.project or not r.ValidatePtr2(c.project,c.track,'MediaTrack*') then return false end
+  self.pending_add=nil
   local src
   for i=0,r.TrackFX_GetCount(c.track)-1 do if r.TrackFX_GetFXGUID(c.track,i)==c.guid then src=i;break end end
   if not src then self.clip=nil;return false end
-  local dest=math.max(0,math.min(r.TrackFX_GetCount(token.track),math.floor(position or 1e9)))
-  local ok=self:edit(token,c.cut and 'move FX' or 'paste FX',function() r.TrackFX_CopyToTrack(c.track,src,token.track,dest,c.cut) end)
+  local slotted=target_slot~=nil and self:fx_empty_slots_state()
+  local ok
+  if slotted then
+    local slot=math.max(0,math.floor(target_slot))
+    ok=self:edit(token,c.cut and 'move FX' or 'paste FX',function()
+      if c.cut then self:pin_fx_slots(c.track,src) end
+      local skip=(c.cut and c.track==token.track) and src or nil
+      local dest=self:chain_index_for_slot(token.track,slot,skip)
+      if not (c.cut and c.track==token.track and src==dest) then
+        r.TrackFX_CopyToTrack(c.track,src,token.track,dest,c.cut)
+      end
+      self:set_slot_hint(token.track,dest,slot)
+    end)
+  else
+    local dest=math.max(0,math.min(r.TrackFX_GetCount(token.track),math.floor(position or 1e9)))
+    local keep_slots=c.cut and self:fx_empty_slots_state()
+    ok=self:edit(token,c.cut and 'move FX' or 'paste FX',function()
+      if keep_slots then self:pin_fx_slots(c.track,src) end
+      r.TrackFX_CopyToTrack(c.track,src,token.track,dest,c.cut)
+    end)
+  end
   if ok and c.cut then self.clip=nil end
   return ok
+end
+-- Drag-and-drop of one verified FX: moves (or copies) it into `dst` so that it ends up before the plug-in now at `dest_idx`
+-- (0 = first, #FX = last), or directly into empty UI slot `target_slot` when empty FX slots are enabled.
+-- Both ends are checked again, and a drop that would change nothing writes nothing (no empty undo block).
+function M:fx_move(src,fx,dst,dest_idx,copy,target_slot,insert_slot)
+  local r=self.r
+  if not self:fx_ok(src,fx) or not self:valid(dst) or src.project~=dst.project then return false end
+  copy=copy==true
+  if target_slot~=nil then
+    if type(target_slot)~='number' or target_slot~=target_slot or target_slot<0 then return false end
+    local slot=math.floor(target_slot)
+    if not copy and src.track==dst.track and (fx.slot or self:fx_slot(src.track,fx.index))==slot then return false end
+    return self:edit(dst,copy and 'copy FX' or 'move FX',function()
+      if not copy then self:pin_fx_slots(src.track,fx.index) end
+      local skip=(not copy and src.track==dst.track) and fx.index or nil
+      local target=self:chain_index_for_slot(dst.track,slot,skip)
+      if not (not copy and src.track==dst.track and fx.index==target) then
+        r.TrackFX_CopyToTrack(src.track,fx.index,dst.track,target,not copy)
+      end
+      self:set_slot_hint(dst.track,target,slot)
+    end)
+  end
+  if type(dest_idx)~='number' or dest_idx~=dest_idx then return false end
+  local target=math.floor(clamp(dest_idx,0,r.TrackFX_GetCount(dst.track)))
+  if not copy and src.track==dst.track then
+    if target==fx.index or target==fx.index+1 then return false end -- already there
+    if target>fx.index then target=target-1 end                       -- the plug-in leaves its old slot first
+  end
+  local slotted=self:fx_empty_slots_state()
+  return self:edit(dst,copy and 'copy FX' or 'move FX',function()
+    if slotted and not copy then self:pin_fx_slots(src.track,fx.index) end
+    r.TrackFX_CopyToTrack(src.track,fx.index,dst.track,target,not copy)
+    if slotted then self:set_slot_hint(dst.track,target,insert_slot~=nil and insert_slot or -1) end
+  end)
 end
 -- "Slot for selected/all tracks" entries: apply this slot's new state to the same slot elsewhere.
 function M:scope(token,all)
@@ -272,8 +395,22 @@ end
 function M:fx_slot_bypass(token,fx,all)
   if not self:fx_ok(token,fx) then return false end
   local r=self.r;local on=not r.TrackFX_GetEnabled(token.track,fx.index)
+  local slotted=self:fx_empty_slots_state() and r.TrackFX_GetNamedConfigParm~=nil
+  local slot=slotted and (fx.slot or self:fx_slot(token.track,fx.index)) or nil
   return self:edit(token,'bypass FX slot',function()
-    for _,t in ipairs(self:scope(token,all)) do if r.TrackFX_GetCount(t)>fx.index then r.TrackFX_SetEnabled(t,fx.index,on) end end
+    for _,t in ipairs(self:scope(token,all)) do
+      if slotted then
+        local ok,v=r.TrackFX_GetNamedConfigParm(t,slot,'chain_slot_to_index')
+        if ok then
+          local idx=tonumber(v) -- "empty:x" returns nil, skipping tracks with nothing in this slot
+          if idx and idx>=0 then r.TrackFX_SetEnabled(t,math.floor(idx),on) end
+        elseif r.TrackFX_GetCount(t)>fx.index then
+          r.TrackFX_SetEnabled(t,fx.index,on)
+        end
+      elseif r.TrackFX_GetCount(t)>fx.index then
+        r.TrackFX_SetEnabled(t,fx.index,on)
+      end
+    end
   end)
 end
 function M:send_slot_mute(token,send,all)
@@ -307,6 +444,88 @@ function M:add_fx(token)
   r.TrackFX_Show(token.track,math.max(0,n-1),1)
   return true,n>0 and 'chain' or nil
 end
+-- Replace FX...: opens REAPER's Add FX browser (or chain fallback) and watches for one new plug-in on the same track.
+-- As soon as it lands, moves it into the replaced slot and deletes the original plug-in in one Undo block.
+function M:fx_replace_start(token,fx)
+  if not self:fx_ok(token,fx) then return false end
+  self.pending_add=nil
+  local r=self.r
+  local ok,why=self:add_fx(token)
+  if not ok then return false end
+  self.pending_replace={token=token,old_guid=fx.guid,prev_count=r.TrackFX_GetCount(token.track),
+    use_browser=why~='chain',seen_open=false,started=r.time_precise and r.time_precise() or 0}
+  return true
+end
+function M:poll_replace()
+  local p=self.pending_replace;if not p then return false end
+  local r=self.r
+  if not self:valid(p.token) then self.pending_replace=nil;return false end
+  local now=r.time_precise and r.time_precise() or 0
+  if p.started>0 and now-p.started>120 then self.pending_replace=nil;return false end
+  local t=p.token.track;local count=r.TrackFX_GetCount(t);local old_idx
+  for i=0,count-1 do if r.TrackFX_GetFXGUID(t,i)==p.old_guid then old_idx=i;break end end
+  if not old_idx then self.pending_replace=nil;return false end
+  if count>p.prev_count then
+    local new_idx=count-1
+    local old_slot=self:fx_empty_slots_state() and self:fx_slot(t,old_idx) or nil
+    self.pending_replace=nil
+    return self:edit(p.token,'replace FX',function()
+      r.TrackFX_CopyToTrack(t,new_idx,t,old_idx,true)
+      for i=0,r.TrackFX_GetCount(t)-1 do
+        if r.TrackFX_GetFXGUID(t,i)==p.old_guid then r.TrackFX_Delete(t,i);break end
+      end
+      if old_slot~=nil then self:set_slot_hint(t,old_idx,old_slot) end
+    end)
+  end
+  if p.use_browser and r.GetToggleCommandStateEx then
+    local open=r.GetToggleCommandStateEx(0,40271)==1
+    if open then p.seen_open=true elseif p.seen_open then self.pending_replace=nil end
+  end
+  return false
+end
+-- Add FX into a specific empty slot when REAPER's empty FX slots option is enabled.
+function M:fx_add_at_slot_start(token,target_slot)
+  if not self:valid(token) or type(target_slot)~='number' or target_slot<0 then return false end
+  self.pending_replace=nil
+  local r=self.r
+  local ok,why=self:add_fx(token)
+  if not ok then return false end
+  local t=token.track;local count=r.TrackFX_GetCount(t);local guids={}
+  for i=0,count-1 do local g=r.TrackFX_GetFXGUID(t,i);if g then guids[g]=true end end
+  self.pending_add={token=token,target_slot=math.floor(target_slot),prev_count=count,prev_guids=guids,
+    use_browser=why~='chain',seen_open=false,started=r.time_precise and r.time_precise() or 0}
+  return true
+end
+function M:poll_add()
+  local p=self.pending_add;if not p then return false end
+  local r=self.r
+  if not self:valid(p.token) then self.pending_add=nil;return false end
+  local now=r.time_precise and r.time_precise() or 0
+  if p.started>0 and now-p.started>120 then self.pending_add=nil;return false end
+  local t=p.token.track;local count=r.TrackFX_GetCount(t)
+  if count<p.prev_count then self.pending_add=nil;return false end
+  if count>p.prev_count then
+    local new_idx=count-1
+    for i=count-1,0,-1 do
+      local g=r.TrackFX_GetFXGUID(t,i)
+      if g and not p.prev_guids[g] then new_idx=i;break end
+    end
+    self.pending_add=nil
+    if self:fx_empty_slots_state() and self:fx_slot(t,new_idx)~=p.target_slot then
+      return self:edit(p.token,'add FX at slot',function()
+        local dest=self:chain_index_for_slot(t,p.target_slot,new_idx)
+        if new_idx~=dest then r.TrackFX_CopyToTrack(t,new_idx,t,dest,true) end
+        self:set_slot_hint(t,dest,p.target_slot)
+      end)
+    end
+    return true
+  end
+  if p.use_browser and r.GetToggleCommandStateEx then
+    local open=r.GetToggleCommandStateEx(0,40271)==1
+    if open then p.seen_open=true elseif p.seen_open then self.pending_add=nil end
+  end
+  return false
+end
 -- REAPER only exposes its routing window for the last-touched track; refuse rather than open another track's.
 function M:routing(token)
   if not self:valid(token) then return false end
@@ -326,6 +545,22 @@ function M:send_edit(token,send,what)
   end
   if what=='remove' then return self:edit(token,'remove send',function() return r.RemoveTrackSend(t,0,i) end) end
   return false
+end
+-- Level of an audio send (track send or hardware output), as the mixer's send faders set it. MIDI sends have none.
+function M:send_volume(token,send,value)
+  local r=self.r
+  if send==nil or type(value)~='number' or value~=value or math.abs(value)==math.huge then return false end
+  local cat
+  if send.kind=='send' then
+    if not self:send_ok(token,send) then return false end
+    cat=0
+  elseif send.kind=='hw' then
+    if not self:valid(token) or type(send.index)~='number' or send.index<0 or send.index>=r.GetTrackNumSends(token.track,1) then return false end
+    cat=1
+  else return false end
+  value=clamp(value,0,MAX_GAIN)
+  if r.GetTrackSendInfo_Value(token.track,cat,send.index,'D_VOL')==value then return true end
+  return self:edit(token,'send volume',function() return r.SetTrackSendInfo_Value(token.track,cat,send.index,'D_VOL',value) end)
 end
 function M:send_targets(token,limit)
   local out={};if not self:valid(token) then return out end

@@ -110,7 +110,7 @@ test('gfx frame uses installed bitmaps and click/drag dispatch keeps selection o
     local hit=assert(v.hits[id],id);g.mouse_x=(hit.x+hit.w/2)*v.scale;g.mouse_y=(hit.y+hit.h/2+(dy or 0))*v.scale;g.mouse_cap=cap;v:frame()
   end
   at('B_MUTE',1);eq(h.a.values.B_MUTE,1);at('B_MUTE',0)
-  at('fx1',1);eq(h.writes[#h.writes][1],'fx');at('fx1',0)
+  local w0=#h.writes;at('fx1',1);eq(#h.writes,w0);at('fx1',0);eq(h.writes[#h.writes][1],'fx') -- an FX slot can be dragged, so its click acts on release
   at('D_VOL',1);local before=#h.writes;h.selected=h.b
   g.mouse_y=g.mouse_y-50;v:frame();eq(#h.writes,before);assert(v.drag==nil)
   g.mouse_cap=0;v:frame();at('D_PAN',1);before=#h.writes;h.b.valid=false
@@ -235,7 +235,7 @@ test('slot clicks and menus act only on the verified FX; empty slots open the ch
   press('fxadd2',1);eq(#h.writes,w);eq(#h.commands,1);eq(h.commands[1],40271) -- Add FX browser only, no chain
   h.GetToggleCommandStateEx=function() return 1 end
   press('fxadd2',1);eq(#h.commands,3);eq(#h.writes,w)                       -- already open: close, reopen
-  h.touched=h.b;press('fxadd2',1);eq(#h.commands,3);eq(h.writes[#h.writes][4],1);assert(v.notice) -- other track touched: chain
+  h.touched=h.b;press('fxadd2',1);eq(#h.commands,3);eq(h.writes[#h.writes][4],1);assert(not v.notice) -- other track touched: chain, without a message
   press('FX',1);eq(h.writes[#h.writes][4],1)
   press('I_FXEN',1);eq(h.a.values.I_FXEN,0)
   -- copy, then paste after the slot; cut clears the clipboard once moved
@@ -2754,6 +2754,446 @@ test('Freeze: Smart-freeze choice is remembered in ExtState, shown in the Inspec
   g.menu=n;g.mouse_cap=2;third:frame();g.mouse_cap=0;third:frame()
   eq(third.view.options.smart_freeze,true);eq(h.ext['ReaperInspector/smart_freeze'],'1')
   third:stop();eq(#h.writes,0);eq(h.selected,h.a)
+end)
+
+-- Pointer-driven rig for the drag tests: a 180 pt panel (inspected strip + output strip), three FX, mouse positions in points.
+local function drag_rig(width)
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  h.GetOS=function() return 'macOS-arm64' end
+  h.fx={{guid='{FX1}',name='VST: One',enabled=true},{guid='{FX2}',name='VST: Two',enabled=true},{guid='{FX3}',name='VST: Three',enabled=true}}
+  local Theme=dofile('inspector/theme.lua');local m=dofile('inspector/model.lua').new(h)
+  local v=dofile('inspector/view.lua').new(h,g,m,assert(Theme.resolve(REAPERTIPS)))
+  g.ext_retina=2;g.w=(width or 180)*2;g.h=1400;v:frame()
+  local R={h=h,g=g,v=v,m=m}
+  function R.mouse(x,y,cap) g.mouse_x=x*v.scale;g.mouse_y=y*v.scale;g.mouse_cap=cap;v:frame() end
+  function R.center(id) local hit=assert(v.hits[id],id);return hit.x+hit.w/2,hit.y+hit.h/2 end
+  function R.press(id,cap) local x,y=R.center(id);R.mouse(x,y,1|(cap or 0)) end
+  function R.release() R.mouse(g.mouse_x/v.scale,g.mouse_y/v.scale,0) end
+  -- the pointer on the boundary above slot `k` of an FX rack (view `box` = v.fx_box or v.out.fx_box), at column of hit `id`
+  function R.slot(box,k) return box.y+k*box.row+1 end
+  -- numbers of writes and closed undo blocks, to prove nothing happened
+  function R.state() return #h.writes,#h.undos end
+  function R.drew(name,r,gg,b) -- was a colour set and then a rect drawn?
+    for i,c in ipairs(g.calls) do if c[1]=='set' and math.abs(c[2]-r/255)<1e-6 and math.abs(c[3]-gg/255)<1e-6 and math.abs(c[4]-b/255)<1e-6 and g.calls[i+1] and g.calls[i+1][1]==name then return g.calls[i+1] end end
+  end
+  function R.text(str) for _,c in ipairs(g.calls) do if c[1]=='drawstr' and c[2]==str then return true end end return false end
+  return R
+end
+
+test('FX drag: reorder up and down within a rack, no-op drops write nothing, nothing happens mid-drag', function()
+  local R=drag_rig();local h,g,v=R.h,R.g,R.v
+  local box=v.fx_box;assert(box.rows>=4 and box.row>0)
+  local x,y=R.center('fx3')
+  local w,u=R.state()
+  -- up: fx3 (index 2) to the top boundary
+  R.press('fx3');R.mouse(x,R.slot(box,0),1);R.mouse(x,R.slot(box,0),1)
+  eq(R.state(),w);assert(v.drag and v.drag.moved)                         -- mid-drag: the project is untouched
+  R.release();local c=h.writes[#h.writes];eq(c[1],'fxcopy');eq(c[2],h.a);eq(c[3],2);eq(c[4],h.a);eq(c[5],0);eq(c[6],true)
+  eq(#h.writes,w+1);eq(#h.undos,u+1);eq(h.undos[#h.undos],'Inspector: move FX');eq(h.open,0);eq(v.drag,nil)
+  assert(not h.commands);for _,wr in ipairs(h.writes) do assert(wr[1]~='fx','a drag never floats the plug-in') end
+  -- down: fx1 (index 0) to the bottom boundary of the three plug-ins lands after them: insertion 3 -> index 2
+  w,u=R.state();R.press('fx1');R.mouse(x,R.slot(box,3),1);R.release()
+  c=h.writes[#h.writes];eq(c[3],0);eq(c[5],2);eq(c[6],true);eq(#h.undos,u+1)
+  -- one step down: slot 2 above fx3 -> index 1
+  R.press('fx1');R.mouse(x,R.slot(box,2),1);R.release();c=h.writes[#h.writes];eq(c[3],0);eq(c[5],1)
+  -- below the last plug-in (an empty row) still means the end of the list
+  R.press('fx2');R.mouse(x,R.slot(box,box.rows-1),1);R.release();c=h.writes[#h.writes];eq(c[3],1);eq(c[5],2)
+  -- no-ops: its own top and bottom boundary
+  w,u=R.state()
+  R.press('fx2');R.mouse(x,R.slot(box,1),1);R.release();eq(R.state(),w)
+  R.press('fx2');R.mouse(x,R.slot(box,2),1);R.release();eq(#h.undos,u);eq(#h.writes,w)
+  -- dropped off any rack: cancelled
+  R.press('fx2');R.mouse(x,box.y+box.h+120,1);R.release();eq(#h.writes,w);eq(#h.undos,u);eq(h.open,0)
+end)
+
+test('FX drag: onto the output strip moves, Cmd copies, with insertion line and label while dragging', function()
+  local R=drag_rig();local h,g,v=R.h,R.g,R.v
+  assert(v.out_snapshot and v.out_snapshot.track==h.master)
+  local ob=v.out.fx_box;local ox=select(1,R.center('out:fx1'))
+  local x=R.center('fx1')
+  -- plain: moves into the master's rack before its second plug-in
+  local w,u=R.state()
+  R.press('fx1');g.calls={};R.mouse(ox,R.slot(ob,1),1)
+  assert(R.drew('rect',90,185,255),'insertion line in the output rack');local ln=R.drew('rect',90,185,255)
+  eq(ln[5],4)                                                              -- 2 pt at 2 px/pt
+  assert(ln[2]>=(v.out.ox)*2,'the line sits in the output strip');assert(R.text('Move: One'))
+  eq(R.state(),w)
+  R.release();local c=h.writes[#h.writes];eq(c[1],'fxcopy');eq(c[2],h.a);eq(c[3],0);eq(c[4],h.master);eq(c[5],1);eq(c[6],true)
+  eq(h.undos[#h.undos],'Inspector: move FX');eq(#h.undos,u+1);eq(h.open,0)
+  -- Cmd held: copy to the end of the master rack, labelled so
+  R.press('fx2',4);g.calls={};R.mouse(ox,R.slot(ob,ob.rows-1),1|4)
+  assert(R.text('+ Copy: Two'));assert(R.drew('rect',90,185,255))
+  R.release();c=h.writes[#h.writes];eq(c[3],1);eq(c[4],h.master);eq(c[5],3);eq(c[6],false);eq(h.undos[#h.undos],'Inspector: copy FX')
+  -- and back from the output strip into the inspected rack
+  R.press('out:fx3');R.mouse(x,R.slot(v.fx_box,0),1);R.release()
+  c=h.writes[#h.writes];eq(c[2],h.master);eq(c[3],2);eq(c[4],h.a);eq(c[5],0);eq(c[6],true)
+  -- the line is gone once the drag ends; idle frames draw none and write nothing
+  g.calls={};R.mouse(x,100,0);assert(not R.drew('rect',90,185,255));eq(v.drag,nil)
+end)
+
+test('FX drag: stale track, GUID, project or destination cancels cleanly; clicks and modifier clicks still work', function()
+  local R=drag_rig();local h,g,v=R.h,R.g,R.v
+  local box=v.fx_box;local x=R.center('fx1');local ox=R.center('out:fx1')
+  local w,u=R.state()
+  -- the plug-in is replaced while it is dragged
+  R.press('fx2');R.mouse(x,R.slot(box,0),1);assert(v.drag);h.fx[2].guid='{OTHER}';R.mouse(x,R.slot(box,0)+1,1);eq(v.drag,nil)
+  R.release();eq(R.state(),w);h.fx[2].guid='{FX2}'
+  -- another track is selected mid-drag
+  R.press('fx2');R.mouse(x,R.slot(box,0),1);h.selected=h.b;R.mouse(x,R.slot(box,0),1);eq(v.drag,nil);R.release();eq(R.state(),w)
+  h.selected=h.a;R.mouse(0,0,0)
+  -- the destination track dies before the drop
+  R.press('fx1');R.mouse(ox,R.slot(v.out.fx_box,1),1);h.master.valid=false;R.release();eq(R.state(),w);h.master.valid=true;v:frame()
+  -- the model refuses direct stale / foreign / invalid drops without any undo block
+  local s=v.snapshot;local fx=s.fx[2];local o=v.out_snapshot
+  assert(not R.m:fx_move(s,fx,s,0/0,false));assert(not R.m:fx_move(s,fx,{},0,false));eq(R.state(),w)
+  local foreign={};for k,val in pairs(o) do foreign[k]=val end;foreign.project={}
+  assert(not R.m:fx_move(s,fx,foreign,0,false));eq(R.state(),w)
+  h.fx[2].guid='{OTHER}';assert(not R.m:fx_move(s,fx,s,0,false));h.fx[2].guid='{FX2}';eq(R.state(),w)
+  assert(not R.m:fx_move(s,fx,s,1,false));assert(not R.m:fx_move(s,fx,s,2,false));eq(R.state(),w) -- same slot: refused, no empty undo block
+  assert(R.m:fx_move(s,fx,s,99,false));local c=h.writes[#h.writes];eq(c[5],2);eq(c[6],true)       -- clamped, then adjusted for its own slot
+  assert(R.m:fx_move(s,fx,s,-5,true));c=h.writes[#h.writes];eq(c[5],0);eq(c[6],false)             -- copy on the same track may land anywhere
+  assert(R.m:fx_move(s,fx,s,1,true));eq(h.writes[#h.writes][5],1);eq(h.open,0)
+  -- clicks that do not travel 4 pt still do what they always did
+  w=#h.writes;R.mouse(x,100,0)
+  R.press('fx1');R.release();c=h.writes[#h.writes];eq(c[1],'fx');eq(c[4],3);eq(#h.writes,w+1)                   -- float
+  R.press('fx1',4);R.release();c=h.writes[#h.writes];eq(c[1],'fx');eq(c[4],1)                                   -- Cmd: chain
+  local hit=v.hits.fx1;R.mouse(x,hit.y+hit.h/2,1);R.mouse(x+2,hit.y+hit.h/2+2,1);R.release();eq(h.writes[#h.writes][4],3) -- 2.8 pt jitter is a click
+  R.press('fx1',8);R.release();eq(h.fx[1].enabled,false);eq(h.writes[#h.writes][4],'enabled')                    -- Shift: bypass
+  R.press('fx1',4|8);R.release();eq(h.fx[1].offline,true)                                                        -- Shift+Cmd: offline
+  R.press('fx1',16|8);R.release();eq(h.fx[1].enabled,true)                                                       -- Alt+Shift: slot bypass (toggled again)
+  local n=#h.fx;R.press('fx3',16);R.release();eq(#h.fx,n-1)                                                      -- Alt: delete
+  -- right-click still opens the menu and cancels any press
+  g.menu=0;local menus=#(g.menus or {});R.press('fx1');g.mouse_cap=1|2;v:frame();eq(#g.menus,menus+1);eq(v.drag,nil);R.release()
+  eq(h.open,0)
+end)
+
+-- Sends: a rig where each send keeps its level, with a hardware output and (optionally) a MIDI output above the track send.
+local function send_rig(width)
+  local R=drag_rig(width);local h=R.h
+  local vol={send=.5,hw=.25}
+  h.hw=true
+  h.GetTrackNumSends=function(_,cat) if cat==0 then return h.send.present and 1 or 0 elseif cat==1 then return h.hw and 1 or 0 end return 0 end
+  h.GetTrackSendInfo_Value=function(_,cat,_,k)
+    if k=='P_DESTTRACK' then return h.send.dest elseif k=='B_MUTE' then return h.send.mute end
+    if k=='D_VOL' then return cat==1 and vol.hw or vol.send end
+    return 0
+  end
+  h.SetTrackSendInfo_Value=function(t,cat,i,k,val)
+    h.writes[#h.writes+1]={'send',t,k,val,cat,i}
+    if k=='D_VOL' then if cat==1 then vol.hw=val else vol.send=val end elseif k=='B_MUTE' then h.send.mute=val end
+    return true
+  end
+  R.vol=vol;R.v:frame()
+  return R
+end
+
+test('send drag: vertical drag sets the level (up louder), Shift is fine, bounded, hardware output vs track send, no output switch', function()
+  local R=send_rig();local h,g,v=R.h,R.g,R.v
+  local MAX=10^(12/20);local map=v.mapping
+  eq(v.snapshot.sends[1].kind,'hw');eq(v.snapshot.sends[2].kind,'send')
+  local x,y=R.center('send2')
+  -- track send (cat 0): 30 pt up = +0.25 of the 0..1 position
+  local w,u=R.state()
+  R.press('send2');R.mouse(x,y-30,1)
+  local pos=map.to_position(.5)+30/120
+  local c=h.writes[#h.writes];eq(c[1],'send');eq(c[3],'D_VOL');eq(c[5],0);eq(c[6],0);eq(c[2],h.a)
+  assert(math.abs(c[4]-map.to_gain(pos))<1e-9,'30 pt up');assert(c[4]>.5)
+  R.mouse(x,y-30,1);R.release()
+  eq(v.choice['{A}'],nil);eq(v.shown_send,nil);eq(v.out_snapshot.track,h.master);assert(not h.commands) -- the drag is not a click
+  eq(#h.undos,u+#h.writes-w);eq(h.open,0);eq(h.undos[#h.undos],'Inspector: send volume')
+  -- down: the same distance back
+  R.press('send2');R.mouse(x,y+30,1);R.release();assert(math.abs(R.vol.send-map.to_gain(pos-.25))<1e-9)
+  -- Shift: a tenth of the travel
+  R.vol.send=.5;R.mouse(x,y,0);R.press('send2',8);R.mouse(x,y-30,1|8);R.release()
+  assert(math.abs(R.vol.send-map.to_gain(map.to_position(.5)+.025))<1e-9,'Shift = 0.1x')
+  eq(h.send.mute,0)                                                                                      -- and the Shift drag is no mute click
+  -- bounded
+  R.press('send2');R.mouse(x,y-400,1);R.release();assert(math.abs(R.vol.send-MAX)<1e-9)
+  R.press('send2');R.mouse(x,y+400,1);R.release();eq(R.vol.send,0)
+  -- the readout is drawn on the dragged row while it moves
+  R.vol.send=.5;g.calls={};R.press('send2');R.mouse(x,y-30,1);g.calls={};R.mouse(x,y-30,1)
+  local db=20*math.log(R.vol.send,10);assert(R.text(('%.1f dB'):format(db)),'live dB readout '..db)
+  R.mouse(x,y+600,1);g.calls={};R.mouse(x,y+600,1);assert(R.text('-inf'));R.release()
+  g.calls={};R.mouse(x,y,0);assert(not R.text('-inf'))
+  -- hardware output (cat 1) is a different send list from the track sends (cat 0)
+  R.vol.send=.5;local hx,hy=R.center('send1');R.press('send1');R.mouse(hx,hy-12,1);R.release()
+  c=h.writes[#h.writes];eq(c[3],'D_VOL');eq(c[5],1);eq(c[6],0);assert(math.abs(R.vol.hw-map.to_gain(map.to_position(.25)+.1))<1e-9);eq(R.vol.send,.5)
+  -- the output strip's own sends can be dragged too (select the send destination, then drag a row of that strip)
+  R.press('send2');R.release();eq(v.out_snapshot.track,h.b);assert(v.hits['out:send2'])
+  local ox,oy=R.center('out:send2');h.clock=h.clock+5;R.press('out:send2');R.mouse(ox,oy-60,1);R.release()
+  c=h.writes[#h.writes];eq(c[2],h.b);eq(c[5],0);assert(math.abs(R.vol.send-map.to_gain(map.to_position(.5)+.5))<1e-9)
+  eq(v.out_snapshot.track,h.b);eq(h.open,0)
+end)
+
+test('send drag: MIDI sends never drag, stale targets cancel, and the model refuses everything but verified audio sends', function()
+  local R=send_rig();local h,g,v=R.h,R.g,R.v;local m=R.m
+  h.a.values.I_MIDIHWOUT=0;h.GetMIDIOutputName=function() return true,'MIDI Interface' end;v:frame()
+  eq(v.snapshot.sends[2].kind,'midi');local x,y=R.center('send2')
+  local w,u=R.state();R.press('send2');R.mouse(x,y-40,1);R.release();eq(R.state(),w);eq(v.drag,nil)
+  local s=v.snapshot;local midi,hw,send=s.sends[2],s.sends[1],s.sends[3]
+  assert(not m:send_volume(s,midi,.5));assert(not m:send_volume(s,{kind='nope',index=0},.5));assert(not m:send_volume(s,nil,.5))
+  assert(not m:send_volume(s,send,0/0));assert(not m:send_volume(s,send,math.huge));assert(not m:send_volume(s,send,'1'));eq(R.state(),w)
+  assert(not m:send_volume(s,{kind='hw',index=3,volume=1},.5));assert(not m:send_volume(s,{kind='hw',index=-1,volume=1},.5));eq(R.state(),w)
+  -- level: clamped to 0..+12 dB, repeated values are not rewritten
+  assert(m:send_volume(s,send,99));assert(math.abs(R.vol.send-10^(12/20))<1e-12);eq(h.writes[#h.writes][5],0)
+  w,u=R.state();assert(m:send_volume(s,send,99));eq(R.state(),w)                                        -- no-op write skipped
+  assert(m:send_volume(s,send,-3));eq(R.vol.send,0);assert(m:send_volume(s,hw,.7));eq(R.vol.hw,.7);eq(h.writes[#h.writes][5],1)
+  eq(h.open,0);eq(h.undos[#h.undos],'Inspector: send volume')
+  -- the track send now points elsewhere (stale), another track is selected, or the project changed
+  h.send.dest={};w=#h.writes;assert(not m:send_volume(s,send,.3));eq(#h.writes,w);h.send.dest=h.b
+  local ok=m:send_volume(s,send,.3);assert(ok)
+  h.selected=h.b;assert(not m:send_volume(s,send,.6));assert(not m:send_volume(s,hw,.6));h.selected=h.a
+  assert(not m:send_volume(s,send,.6))                                                                    -- (selection epoch moved on)
+  -- stale mid-drag: the destination changes while the row is dragged
+  s=m:snapshot();v:frame();x,y=R.center('send3');R.mouse(x,y,0)
+  R.press('send3');R.mouse(x,y-20,1);assert(v.drag);local w2=#h.writes;h.send.dest=h.master;R.mouse(x,y-40,1)
+  eq(v.drag,nil);eq(#h.writes,w2);R.release();eq(#h.writes,w2);h.send.dest=h.b
+  -- another track becomes the selection mid-drag
+  v:frame();R.press('send3');R.mouse(x,y-20,1);w2=#h.writes;h.selected=h.b;R.mouse(x,y-40,1);eq(v.drag,nil);R.release();eq(#h.writes,w2);eq(h.open,0)
+end)
+
+test('send double-click: routing window for audio sends, single click still picks the output, modifier clicks stay edits', function()
+  local R=send_rig();local h,g,v=R.h,R.g,R.v;h.hw=false;v:frame()
+  eq(v.snapshot.sends[1].kind,'send')
+  local x,y=R.center('send1')
+  local function click(cap) R.press('send1',cap);R.release() end
+  -- a single click selects the destination in the output strip and opens nothing
+  h.touched=h.a;h.clock=100;click(0);eq(v.choice['{A}'],h.b);eq(v.out_snapshot.track,h.b);assert(not h.commands);assert(not v.notice)
+  -- a second click inside 0.35 s: REAPER's routing window (last-touched track)
+  h.clock=100.2;click(0);eq(h.commands[#h.commands],40293);eq(#h.commands,1);eq(v.last_click,nil)
+  -- the third click is a fresh single click again
+  h.clock=100.3;click(0);eq(#h.commands,1)
+  -- too slow: two single clicks
+  h.clock=105;click(0);h.clock=106;click(0);eq(#h.commands,1)
+  -- another track was touched last: no window, a note instead
+  h.touched=h.b;h.clock=110;click(0);h.clock=110.1;click(0);eq(#h.commands,1);assert(v.notice and v.notice.text:find('Click this track in REAPER once',1,true))
+  v.notice=nil
+  -- no output strip (narrow panel): a single click already opens routing, as before
+  h.touched=h.a;h.clock=120;R.mouse(0,0,0);local g_w=g.w;g.w=171*2;v:frame();eq(v.out_snapshot,nil)
+  h.clock=120;click(0);eq(#h.commands,2);g.w=g_w;v:frame()
+  -- modifiers: Shift mutes, even right after another click; no routing
+  local n=#h.commands
+  h.clock=130;click(0);h.clock=130.1;click(8);eq(h.send.mute,1);eq(#h.commands,n);eq(h.writes[#h.writes][3],'B_MUTE')
+  h.clock=140;click(8);eq(h.send.mute,0);h.clock=140.1;click(8);eq(h.send.mute,1);eq(#h.commands,n)
+  h.send.mute=0;h.clock=150;click(16|8);eq(h.send.mute,1);eq(#h.commands,n)                                  -- Alt+Shift: slot mute
+  h.send.mute=0;h.clock=160;click(16);eq(h.send.present,false);eq(#h.commands,n);eq(h.open,0)               -- Alt: remove
+end)
+
+test('send and hardware double-click on the inspected track opens routing; MIDI and empty rows keep their old click', function()
+  local R=send_rig();local h,g,v=R.h,R.g,R.v
+  h.touched=h.a;h.clock=100
+  local function click(id,cap) R.press(id,cap);R.release() end
+  eq(v.snapshot.sends[1].kind,'hw')
+  click('send1');eq(h.commands[#h.commands],40293);local n=#h.commands           -- hardware output: routing already on the first click
+  h.clock=100.1;click('send1');eq(#h.commands,n+1)                                -- the double-click opens it for sure
+  h.clock=110;click('sendadd3');eq(#h.commands,n+2)                               -- an empty slot: unchanged
+  h.clock=120;R.mouse(0,0,0);eq(#h.writes,0);eq(#h.undos,0)
+end)
+
+test('replace FX: opens Add FX, swaps the newly added plug-in into the old slot, and cancels cleanly on close or track switch', function()
+  local R=drag_rig();local h,g,v=R.h,R.g,R.v
+  h.touched=h.a;local browser=0
+  h.GetToggleCommandStateEx=function(_,id) return id==40271 and browser or 0 end
+  h.Main_OnCommandEx=function(id)
+    h.commands=h.commands or {};h.commands[#h.commands+1]=id
+    if id==40271 then browser=browser==1 and 0 or 1 end
+  end
+  h.TrackFX_CopyToTrack=function(st,si,dt,di,move)
+    h.writes[#h.writes+1]={'fxcopy',st,si,dt,di,move}
+    local item=h.fx[si+1]
+    if move then table.remove(h.fx,si+1) end
+    table.insert(h.fx,di+1,item)
+  end
+  local function rclick(id) local x,y=R.center(id);R.mouse(x,y,2);R.mouse(x,y,0) end
+  -- Empty slot has no Replace FX... entry; populated slot does (right after Add FX...)
+  g.menu=0;rclick('fxadd4');assert(not g.menus[#g.menus]:find('Replace FX%.%.%.'))
+  g.menu=2;rclick('fx2');assert(g.menus[#g.menus]:find('Add FX%.%.%.|Replace FX%.%.%.'))
+  eq(h.commands[#h.commands],40271);eq(browser,1);assert(v.model.pending_replace)
+  -- User picks a new plug-in in Add FX (appended at end): next frame moves it into slot 2 (index 1) and removes old {FX2}
+  h.fx[#h.fx+1]={guid='{NEW}',name='VST3: Pro-Q 4',enabled=true}
+  h.undos={};v:frame()
+  eq(v.model.pending_replace,nil)
+  eq(#h.fx,3);eq(h.fx[1].guid,'{FX1}');eq(h.fx[2].guid,'{NEW}');eq(h.fx[3].guid,'{FX3}')
+  eq(#h.undos,1);eq(h.undos[1],'Inspector: replace FX')
+  -- Browser closes without adding an FX: pending replace cancels cleanly so later additions don't delete anything
+  browser=0;g.menu=2;rclick('fx1');assert(v.model.pending_replace);v:frame()
+  browser=0;v:frame();eq(v.model.pending_replace,nil)
+  h.fx[#h.fx+1]={guid='{LATE}',name='VST3: Delay',enabled=true}
+  v:frame();eq(#h.fx,4);eq(h.fx[1].guid,'{FX1}')
+  -- Track switch while pending also cancels cleanly
+  browser=0;g.menu=2;rclick('fx1');assert(v.model.pending_replace)
+  h.selected=h.b;v:frame();eq(v.model.pending_replace,nil)
+end)
+
+test('send tooltip: shows native TrackCtl_SetToolTip on send hover and live drag, and clears on leave or menu', function()
+  local R=drag_rig();local h,g,v=R.h,R.g,R.v
+  local tips={}
+  h.b.values.IP_TRACKNUMBER=12
+  h.GetMousePosition=function() return 400,300 end
+  h.TrackCtl_SetToolTip=function(fmt,x,y,top) tips[#tips+1]={fmt=fmt,x=x,y=y,top=top} end
+  -- Hovering over track send1 shows REAPER-style "Send: Track 12 'Reverb': -6.02dB"
+  local sx,sy=R.center('send1')
+  R.mouse(sx,sy,0)
+  eq(#tips,1);eq(tips[1].fmt,"Send: Track 12 'Reverb': -6.02dB");eq(tips[1].x,416);eq(tips[1].y,316);eq(tips[1].top,true)
+  -- Hovering the same send again refreshes the tooltip each frame so REAPER's own UI tooltips cannot replace it
+  R.mouse(sx,sy,0);eq(#tips,2);eq(tips[2].fmt,"Send: Track 12 'Reverb': -6.02dB")
+  -- Dragging updates the tooltip live with the new level
+  R.mouse(sx,sy,1);R.mouse(sx,sy-24,1)
+  assert(#tips>=2 and tips[#tips].fmt:find("^Send: Track 12 'Reverb': ") and tips[#tips].fmt~=tips[1].fmt)
+  R.release()
+  -- Moving off the send row clears the tooltip with an empty string
+  R.mouse(0,0,0)
+  eq(tips[#tips].fmt,'')
+  -- Opening a right-click menu while hovering clears the tooltip cleanly
+  R.mouse(sx,sy,0);assert(tips[#tips].fmt~='')
+  g.menu=0;R.mouse(sx,sy,2);assert(tips[#tips].fmt=='' or tips[#tips-1].fmt=='')
+end)
+
+test('pan right-click menu sets pan mode and pan law; interactions return keyboard focus to REAPER main window', function()
+  local R=drag_rig();local h,g,v=R.h,R.g,R.v
+  local main_hwnd={}
+  local focused={}
+  h.GetMainHwnd=function() return main_hwnd end
+  h.BR_Win32_SetFocus=function(w) focused[#focused+1]=w end
+  h.a.values.I_PANMODE=3;h.a.values.D_PANLAW=-1;v:frame()
+  local px,py=R.center('D_PAN')
+  -- Right-click pan knob shows Pan mode and Pan law choices with current values checked
+  g.menu=0;R.mouse(px,py,2);R.mouse(px,py,0)
+  local m=g.menus[#g.menus]
+  assert(m:find('!Pan mode: Stereo balance / mono pan'));assert(m:find('!Pan law: Project default'))
+  assert(m:find('Pan mode: Stereo pan'));assert(m:find('Pan law: %-3%.0 dB'))
+  eq(focused[#focused],main_hwnd) -- closing the menu returned focus to REAPER
+  -- Pick "Pan mode: Stereo pan" (entry 4) and "Pan law: -6.0 dB" (entry 11)
+  g.menu=4;R.mouse(px,py,2);R.mouse(px,py,0);eq(h.a.values.I_PANMODE,5)
+  px,py=R.center('D_PAN')
+  g.menu=11;R.mouse(px,py,2);R.mouse(px,py,0);assert(math.abs(h.a.values.D_PANLAW-0.5)<1e-6)
+  -- Clicking a control (Mute) returns keyboard focus on release; clicking an FX to float it keeps focus on the new window
+  local f0=#focused
+  local mx,my=R.center('B_MUTE');R.mouse(mx,my,1);R.mouse(mx,my,0)
+  eq(#focused,f0+1);eq(focused[#focused],main_hwnd)
+  local f1=#focused
+  local fx,fy=R.center('fx1');R.mouse(fx,fy,1);R.mouse(fx,fy,0)
+  eq(#focused,f1)
+end)
+
+test('empty FX slots: mirrors REAPER 40147 slots, add/container/paste/drag/delete/replace/slot-bypass', function()
+  local R=drag_rig();local h,g,v=R.h,R.g,R.v
+  h.touched=h.a
+  local allow_empty,browser=1,0
+  local tracks={[h.a]=h.fx,[h.b]={{guid='{BFX1}',name='VST3: Comp',enabled=true,slot_hint=2}}}
+  -- Implement REAPER 7.75+ effective slot calculation on both tracks
+  local function eff_slots(list)
+    local out,prev={},-1
+    for i,f in ipairs(list) do
+      local hint=f.slot_hint
+      local s=(allow_empty==1 and hint and hint>=0) and math.max(prev+1,hint) or (prev+1)
+      out[i]=s;prev=s
+    end
+    return out
+  end
+  h.TrackFX_GetCount=function(t) return #(tracks[t] or {}) end
+  h.TrackFX_GetFXName=function(t,i) local f=(tracks[t] or {})[i+1];return f~=nil,f and f.name or '' end
+  h.TrackFX_GetFXGUID=function(t,i) local f=(tracks[t] or {})[i+1];return f and f.guid or '' end
+  h.TrackFX_GetEnabled=function(t,i) local f=(tracks[t] or {})[i+1];return f and f.enabled or false end
+  h.TrackFX_GetOffline=function(t,i) local f=(tracks[t] or {})[i+1];return f and f.offline or false end
+  h.TrackFX_SetEnabled=function(t,i,on) local f=(tracks[t] or {})[i+1];if f then f.enabled=on end end
+  h.TrackFX_Delete=function(t,i) local list=tracks[t];if list and list[i+1] then table.remove(list,i+1);return true end;return false end
+  h.TrackFX_AddByName=function(t,name)
+    local list=tracks[t];list[#list+1]={guid='{NEW'..#list..'}',name=name,enabled=true,slot_hint=-1};return #list-1
+  end
+  h.TrackFX_CopyToTrack=function(st,si,dt,di,move)
+    local sl,dl=tracks[st],tracks[dt];local item=sl[si+1]
+    if move then table.remove(sl,si+1) else item={guid='{CP'..#dl..'}',name=item.name,enabled=item.enabled,slot_hint=item.slot_hint} end
+    table.insert(dl,di+1,item)
+  end
+  h.TrackFX_GetNamedConfigParm=function(t,idx,k)
+    local list=tracks[t] or {};local slots=eff_slots(list)
+    if k=='chain_index_to_slot' then
+      if not slots[idx+1] then return false,'' end
+      return true,tostring(slots[idx+1])
+    elseif k=='chain_slot_to_index' then
+      local before=0
+      for i,s in ipairs(slots) do
+        if s==idx then return true,tostring(i-1) end
+        if s<idx then before=i end
+      end
+      return true,'empty:'..before
+    elseif k=='slot_hint' then
+      local f=list[idx+1];return f~=nil,tostring(f and f.slot_hint or -1)
+    end
+    return false,''
+  end
+  h.TrackFX_SetNamedConfigParm=function(t,idx,k,val)
+    local f=(tracks[t] or {})[idx+1];if not f then return false end
+    if k=='slot_hint' then f.slot_hint=tonumber(val) or -1;return true end
+    return false
+  end
+  h.GetToggleCommandStateEx=function(_,id)
+    if id==40147 then return allow_empty end
+    if id==40271 then return browser end
+    return 0
+  end
+  h.Main_OnCommandEx=function(id)
+    h.commands=h.commands or {};h.commands[#h.commands+1]=id
+    if id==40147 then allow_empty=allow_empty==1 and 0 or 1
+    elseif id==40271 then browser=browser==1 and 0 or 1 end
+  end
+  h.CountTracks=function() return 2 end
+  h.GetTrack=function(_,i) return i==0 and h.a or h.b end
+
+  -- Track A has EQ at slot 1 and Limiter at slot 3 (slots 0 and 2 are empty)
+  tracks[h.a]={{guid='{EQ}',name='VST3: EQ',enabled=true,slot_hint=1},{guid='{LIM}',name='VST3: Limiter',enabled=true,slot_hint=3}}
+  v:frame()
+  eq(v.snapshot.fx_empty_slots,true);eq(v.snapshot.fx_slot_count,4)
+  assert(v.hits.fxadd1 and v.hits.fx2 and v.hits.fxadd3 and v.hits.fx4)
+  eq(v.snapshot.fx_slots[2].guid,'{EQ}');eq(v.snapshot.fx_slots[4].guid,'{LIM}')
+
+  -- Right-click menu exposes and toggles "Allow empty slots in TCP/MCP FX lists" (40147)
+  local function rclick(id) local x,y=R.center(id);R.mouse(x,y,2);R.mouse(x,y,0) end
+  g.menu=0;rclick('fxadd1');assert(g.menus[#g.menus]:find('!Allow empty slots in TCP/MCP FX lists',1,true))
+  allow_empty=0;v:frame()
+  assert(v.hits.fx1 and v.hits.fx2 and v.hits.fxadd3) -- compact when off
+  allow_empty=1;v:frame()
+  assert(v.hits.fxadd1 and v.hits.fx2 and v.hits.fxadd3 and v.hits.fx4)
+
+  -- Clicking empty slot 2 (fxadd3) opens Add FX and moves the newly added plugin into slot 2
+  browser=0;local x3,y3=R.center('fxadd3');R.mouse(x3,y3,1);R.mouse(x3,y3,0)
+  eq(h.commands[#h.commands],40271);assert(v.model.pending_add);eq(v.model.pending_add.target_slot,2)
+  tracks[h.a][#tracks[h.a]+1]={guid='{SAT}',name='VST3: Sat',enabled=true,slot_hint=-1}
+  v:frame()
+  eq(v.model.pending_add,nil)
+  eq(tracks[h.a][1].guid,'{EQ}');eq(tracks[h.a][2].guid,'{SAT}');eq(tracks[h.a][3].guid,'{LIM}')
+  eq(eff_slots(tracks[h.a])[1],1);eq(eff_slots(tracks[h.a])[2],2);eq(eff_slots(tracks[h.a])[3],3)
+
+  -- Slot bypass (Alt+Shift+Cmd+Click on slot 2) bypasses Sat (chain idx 1, slot 2) on track A AND Comp (chain idx 0, slot 2) on track B!
+  local x2,y2=R.center('fx3');R.mouse(x2,y2,1|4|8|16);R.mouse(x2,y2,0)
+  eq(tracks[h.a][2].enabled,false);eq(tracks[h.b][1].enabled,false);eq(tracks[h.a][1].enabled,true)
+
+  -- Drag FX from slot 1 (EQ) to empty slot 0 (fxadd1): moves EQ to slot 0 while keeping Sat at 2 and Lim at 3
+  local sx,sy=R.center('fx2');local dx,dy=R.center('fxadd1')
+  R.mouse(sx,sy,1);R.mouse(dx,dy,1);R.mouse(dx,dy,0);v:frame()
+  eq(tracks[h.a][1].guid,'{EQ}');eq(eff_slots(tracks[h.a])[1],0)
+  eq(tracks[h.a][2].guid,'{SAT}');eq(eff_slots(tracks[h.a])[2],2)
+  eq(tracks[h.a][3].guid,'{LIM}');eq(eff_slots(tracks[h.a])[3],3)
+
+  -- Delete Sat (slot 2) leaves slot 2 empty and keeps EQ at 0 and Lim at 3
+  local delx,dely=R.center('fx3');R.mouse(delx,dely,1|16);R.mouse(delx,dely,0);v:frame()
+  eq(#tracks[h.a],2);eq(eff_slots(tracks[h.a])[1],0);eq(eff_slots(tracks[h.a])[2],3)
+
+  -- Replace Lim (slot 3) preserves slot 3 instead of collapsing
+  browser=0;g.menu=2;rclick('fx4');assert(v.model.pending_replace)
+  tracks[h.a][#tracks[h.a]+1]={guid='{PROL}',name='VST3: Pro-L',enabled=true,slot_hint=-1}
+  v:frame()
+  eq(#tracks[h.a],2);eq(tracks[h.a][2].guid,'{PROL}');eq(eff_slots(tracks[h.a])[2],3)
+
+  -- Add container at empty slot 2 puts Container in slot 2
+  g.menu=2;rclick('fxadd3');v:frame() -- menu on empty slot: 1=Add FX..., 2=Add container
+  eq(#tracks[h.a],3);eq(tracks[h.a][2].name,'Container');eq(eff_slots(tracks[h.a])[2],2);eq(eff_slots(tracks[h.a])[3],3)
+
+  -- Older REAPER (<7.75): GetToggleCommandStateEx(0, 40147) returns -1 -> menu hides the toggle and layout is compact
+  allow_empty=-1;v:frame()
+  eq(v.snapshot.fx_empty_slots,false);eq(v.snapshot.fx_empty_slots_avail,false)
+  g.menu=0;rclick('fx1');assert(not g.menus[#g.menus]:find('Allow empty slots',1,true))
 end)
 
 for _, t in ipairs(tests) do

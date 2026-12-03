@@ -34,6 +34,7 @@ function M:stop(status)
     self.r.DeleteExtState(M.SECTION,'owner',false)
     if self:get('stop')==self.owner then self.r.DeleteExtState(M.SECTION,'stop',false) end
   end
+  if self.view and self.view.clear_tooltip then self.view:clear_tooltip() end
   if self.view and self.view.bitmaps then self.view.bitmaps:clear() end
   self.g.quit()
 end
