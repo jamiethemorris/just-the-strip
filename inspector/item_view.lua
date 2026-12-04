@@ -308,19 +308,15 @@ function M:draw_header(key, title, badge, y, W, pal, enabled)
   local v = self.view
   local hov = enabled and self:hover(0, y, W, HEADER_H)
   if pal.has_cell_art then
-    local prev_a = v.bitmaps.alpha
-    if not enabled then v.bitmaps.alpha = 0.65 end
     v:sprite('mcp_fxlist_norm', hov and 1 or 0, 1, y, W - 2, HEADER_H)
-    v.bitmaps.alpha = prev_a
   else
     v:rect(0, y, W, HEADER_H, hov and pal.header_hover or pal.header)
     if pal.hi then v:rect(0, y, W, 0.5, pal.hi) end
     v:rect(0, y + HEADER_H - 0.5, W, 0.5, pal.divider)
   end
   local arrow = (enabled and self.open[key]) and '▾' or '▸'
-  local tc = enabled and pal.text or pal.dim
-  v:text(arrow, 6, y, 12, HEADER_H, enabled and pal.accent or pal.dim, 'main', 0)
-  v:text(title, 17, y, W - 24, HEADER_H, tc, 'bold', 0)
+  v:text(arrow, 6, y, 12, HEADER_H, pal.text, 'main', 0)
+  v:text(title, 17, y, W - 24, HEADER_H, pal.text, 'bold', 0)
   if badge and badge ~= '' then
     v:text(badge, 17, y, W - 24, HEADER_H, pal.label, 'main', 2)
   end
