@@ -304,6 +304,9 @@ function M:snapshot()
   read_item_num('D_FADEOUTLEN', 1e-5)
   read_item_num('C_FADEINSHAPE', 0.5)
   read_item_num('C_FADEOUTSHAPE', 0.5)
+  read_item_num('I_FADELPF', 0.5)
+  s.fadein_lpf = (math.floor(s.I_FADELPF or 0) & 1) ~= 0
+  s.fadeout_lpf = (math.floor(s.I_FADELPF or 0) & 2) ~= 0
   read_item_num('D_FADEINDIR', 1e-4)
   read_item_num('D_FADEOUTDIR', 1e-4)
   if fade_v2 then
@@ -630,6 +633,21 @@ function M:set_fade_curve(snap, which, c1, c2)
       if c2 ~= nil and v2 then
         r.SetMediaItemInfo_Value(e.item, dn2, clamp(c2, -1, 1))
       end
+      if r.UpdateItemInProject then r.UpdateItemInProject(e.item) end
+    end
+    return true
+  end)
+end
+
+function M:toggle_fade_lpf(snap, which)
+  local bit = which == 'in' and 1 or 2
+  local on = not (which == 'in' and snap.fadein_lpf or snap.fadeout_lpf)
+  return self:edit(snap, 'Inspector: Low pass fade ' .. which, function(_, items)
+    local r = self.r
+    for _, e in ipairs(items) do
+      local cur = math.floor(r.GetMediaItemInfo_Value(e.item, 'I_FADELPF') or 0)
+      local nv = on and (cur | bit) or (cur & (~bit))
+      r.SetMediaItemInfo_Value(e.item, 'I_FADELPF', nv)
       if r.UpdateItemInProject then r.UpdateItemInProject(e.item) end
     end
     return true

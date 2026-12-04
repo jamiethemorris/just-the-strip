@@ -469,6 +469,7 @@ function M:draw(s)
   end
   if self.bitmaps then self.bitmaps.oy_px=0 end
   self.ox=0;self.oy=0;self.mx=raw_mx;self.my=raw_my
+  if self.item_panel and self.item_panel.draw_overlay then self.item_panel:draw_overlay(W,H) end
   local status=self.options.status
   if (not status or status=='') and self.theme and self.theme.error then status=self.theme.error end
   if self.notice and self.r.time_precise()<self.notice.until_time then status=self.notice.text end
@@ -4841,6 +4842,7 @@ function M:input(s)
   end
   if (cap&2)~=0 and (self.prev_cap&2)==0 then
     self.drag=nil;self:clear_tooltip()
+    if self.item_panel then self.item_panel.fade_popup=nil end
     local hit=target()
     g.x,g.y=g.mouse_x or 0,g.mouse_y or 0 -- menus open at the pointer
     self.keep_focus=nil

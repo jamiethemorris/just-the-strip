@@ -3769,13 +3769,31 @@ test('Item Properties panel: top full-width layout, hide-when-empty default, dis
   eq(h.ext['ReaperInspector/item_sec_take'], '1')
   assert(app.view.hits['item:take_vol_sl'], 'Take properties volume slider visible when expanded')
 
-  -- Clicking visual fade-in box opens the shape dropdown and applies the chosen shape
+  -- Clicking visual fade-in box opens the graphical 7-shape dropdown + Low pass fade
   local fb = assert(app.view.hits['item:fade_box_in'])
-  g.menu = 3 -- Fast end (id=2)
   g.mouse_x = (fb.x + fb.w / 2) * app.view.scale
   g.mouse_y = (fb.y + fb.h / 2) * app.view.scale
   g.mouse_cap = 1; app:frame(); g.mouse_cap = 0; app:frame()
+  assert(app.view.item_panel.fade_popup, 'graphical fade popup opened')
+  local opt2 = assert(app.view.hits['item:fade_opt_2'], 'graphical shape option 2 rendered')
+  assert(app.view.hits['item:fade_lpf'], 'Low pass fade option rendered')
+  g.mouse_x = (opt2.x + opt2.w / 2) * app.view.scale
+  g.mouse_y = (opt2.y + opt2.h / 2) * app.view.scale
+  g.mouse_cap = 1; app:frame(); g.mouse_cap = 0; app:frame()
   eq(it1.values.C_FADEINSHAPE, 2)
+  eq(app.view.item_panel.fade_popup, nil)
+
+  -- Reopen fade-in popup and toggle Low pass fade
+  fb = assert(app.view.hits['item:fade_box_in'])
+  g.mouse_x = (fb.x + fb.w / 2) * app.view.scale
+  g.mouse_y = (fb.y + fb.h / 2) * app.view.scale
+  g.mouse_cap = 1; app:frame(); g.mouse_cap = 0; app:frame()
+  local lpf = assert(app.view.hits['item:fade_lpf'])
+  g.mouse_x = (lpf.x + lpf.w / 2) * app.view.scale
+  g.mouse_y = (lpf.y + lpf.h / 2) * app.view.scale
+  g.mouse_cap = 1; app:frame(); g.mouse_cap = 0; app:frame()
+  eq(it1.values.I_FADELPF, 1)
+  eq(app.view.item_panel.fade_popup, nil)
 
   -- Expanding all 4 sections on a shorter window caps top_h (preserving strip height) and enables wheel scrolling
   app.view.item_panel.open.pitch = true

@@ -415,14 +415,27 @@ function M:draw_button(id, x, y, w, h, label, pal, opts)
   end
 end
 
-function M:draw_fade_box(id, x, y, w, h, is_out, shape, dir, dir2, pal, on_click, on_drag)
-  if not self:in_bounds(y, h) then return end
+-- Draw a REAPER-style fade curve graphic: dark preview box with shaded attenuated region
+-- and a bright curve line (mirrored cleanly for fade-in vs fade-out).
+function M:draw_fade_graphic(x, y, w, h, is_out, shape, dir, dir2, pal, bg_col, line_col)
   local v = self.view
-  local hov = self:hover(x, y, w, h)
-  v:rect(x, y, w, h, hov and pal.field_hover or pal.field)
-  self:draw_border(x, y, w, h, hov and pal.accent or pal.border)
-  local ix, iy, iw, ih = x + 3, y + 3, w - 6, h - 6
-  local steps = 12
+  local shade_col = pal.light and { 150, 152, 160, 120 } or { 128, 130, 136, 95 }
+  local curve_col = line_col or (pal.light and { 28, 28, 32 } or { 236, 238, 244 })
+  v:rect(x, y, w, h, bg_col or (pal.light and { 236, 236, 240 } or { 18, 19, 21 }))
+  local ix, iy, iw, ih = x + 1, y + 1, math.max(2, w - 2), math.max(2, h - 2)
+  local cols = math.max(8, math.min(48, math.floor(iw)))
+  local step_w = iw / cols
+  -- Shaded attenuated region above the curve (matches REAPER's fade shape icons)
+  for i = 0, cols - 1 do
+    local t = (i + 0.5) / cols
+    local val = eval_fade_curve(t, is_out, shape, dir, dir2)
+    local fill_h = (1 - val) * ih
+    if fill_h >= 0.5 then
+      v:rect(ix + i * step_w, iy, step_w + 0.5, fill_h, shade_col)
+    end
+  end
+  -- Crisp curve line
+  local steps = math.max(12, math.min(32, math.floor(iw / 2)))
   local px0, py0
   for i = 0, steps do
     local t = i / steps
@@ -430,13 +443,17 @@ function M:draw_fade_box(id, x, y, w, h, is_out, shape, dir, dir2, pal, on_click
     local px1 = ix + t * iw
     local py1 = iy + (1 - val) * ih
     if px0 then
-      self:draw_line(px0, py0, px1, py1, pal.curve)
+      self:draw_line(px0, py0, px1, py1, curve_col)
     end
     px0, py0 = px1, py1
   end
-  -- Small dropdown hint dot/triangle at bottom-right or bottom-left
-  local tx = is_out and (x + w - 5) or (x + 2)
-  v:rect(tx, y + h - 4, 3, 2, pal.label)
+end
+
+function M:draw_fade_box(id, x, y, w, h, is_out, shape, dir, dir2, pal, on_click, on_drag)
+  if not self:in_bounds(y, h) then return end
+  local hov = self:hover(x, y, w, h)
+  self:draw_fade_graphic(x, y, w, h, is_out, shape, dir, dir2, pal, hov and pal.field_hover or pal.field)
+  self:draw_border(x, y, w, h, hov and pal.accent or pal.border)
   self:register_hit(id, x, y, w, h, {
     action = on_click,
     drag = on_drag,
@@ -483,29 +500,87 @@ function M:prompt(title, label, initial, on_value)
   end
 end
 
-function M:open_fade_menu(snap, which)
-  local m = self.model
-  local cur_shape = math.floor((which == 'in' and snap.C_FADEINSHAPE or snap.C_FADEOUTSHAPE) or 0)
-  local items = {}
-  for _, sh in ipairs(ItemModel.FADE_SHAPES) do
-    items[#items + 1] = {
-      sh.label,
-      function()
-        m:set_fade_shape(snap, which, sh.id)
-        self.view.redraw = true
-      end,
-      checked = (cur_shape == sh.id),
-    }
+function M:open_fade_menu(snap, which, anchor_x, anchor_y)
+  if self.fade_popup and self.fade_popup.which == which then
+    self.fade_popup = nil
+  else
+    self.fade_popup = { which = which, x = anchor_x or 8, y = anchor_y or 40 }
   end
-  items[#items + 1] = { '' }
-  items[#items + 1] = {
-    'Reset fade length to 0',
-    function()
-      m:set_item_value(snap, which == 'in' and 'D_FADEINLEN' or 'D_FADEOUTLEN', 0, 'Inspector: Clear fade ' .. which)
-      self.view.redraw = true
-    end,
-  }
-  self.view:menu(items)
+  self.view.redraw = true
+end
+
+-- Draw floating graphical fade-shape dropdown above the entire Inspector window.
+function M:draw_overlay(W, H)
+  local pop = self.fade_popup
+  if not pop then return end
+  local snap = self.snapshot
+  if not snap or self.panel_h <= 0 then
+    self.fade_popup = nil
+    return
+  end
+
+  local v = self.view
+  local m = self.model
+  local pal = palette(v.theme, v.bitmaps)
+  local which = pop.which
+  local is_out = (which == 'out')
+  local cur_shape = math.floor((is_out and snap.C_FADEOUTSHAPE or snap.C_FADEINSHAPE) or 0)
+  local cur_lpf = is_out and snap.fadeout_lpf or snap.fadein_lpf
+
+  local pw = math.min(W - 8, 96)
+  local pad = 5
+  local row_h = 20
+  local row_gap = 3
+  local lpf_h = 20
+  local ph = pad + (#ItemModel.FADE_SHAPES * (row_h + row_gap)) + 4 + lpf_h + pad
+  local px = clamp(pop.x - math.floor(pw / 2) + 12, 4, math.max(4, W - pw - 4))
+  local py = clamp(pop.y + 2, 4, math.max(4, H - ph - 4))
+
+  v.ox = 0
+  v.oy = 0
+
+  -- Full-window backdrop hit so clicking anywhere outside closes the popup cleanly.
+  v:hit('item:fade_popup_backdrop', 0, 0, W, H, function()
+    self.fade_popup = nil
+    v.redraw = true
+  end)
+
+  -- Subtle shadow + dark rounded card matching REAPER's fade dropdown
+  v:rect(px + 2, py + 2, pw, ph, { 0, 0, 0, 110 })
+  v:rect(px, py, pw, ph, pal.light and { 222, 224, 228 } or { 36, 37, 40 })
+  self:draw_border(px, py, pw, ph, pal.border)
+
+  local rx = px + pad
+  local rw = pw - pad * 2
+  local ry = py + pad
+  for _, sh in ipairs(ItemModel.FADE_SHAPES) do
+    local hov = v.mx >= rx and v.mx < rx + rw and v.my >= ry and v.my < ry + row_h
+    local active = (cur_shape == sh.id)
+    self:draw_fade_graphic(rx, ry, rw, row_h, is_out, sh.id, sh.dir, sh.dir2, pal,
+      hov and (pal.light and { 244, 246, 252 } or { 28, 30, 35 }) or nil)
+    self:draw_border(rx, ry, rw, row_h, hov and pal.accent or (active and pal.text or pal.border))
+    v:hit('item:fade_opt_' .. sh.id, rx, ry, rw, row_h, function()
+      m:set_fade_shape(snap, which, sh.id)
+      self.fade_popup = nil
+      v.redraw = true
+    end)
+    ry = ry + row_h + row_gap
+  end
+
+  -- Divider + "Low pass fade" toggle at the bottom (matches REAPER's dropdown)
+  v:rect(rx, ry + 1, rw, 1, pal.border)
+  ry = ry + 4
+  local lpf_hov = v.mx >= px + 2 and v.mx < px + pw - 2 and v.my >= ry and v.my < ry + lpf_h
+  if lpf_hov then
+    v:rect(px + 2, ry, pw - 4, lpf_h, pal.header_hover)
+  end
+  local lpf_txt = (cur_lpf and '✓ ' or '') .. 'Low pass fade'
+  v:text(lpf_txt, rx + 2, ry, rw - 4, lpf_h, cur_lpf and pal.accent or pal.text, 'main', 0)
+  v:hit('item:fade_lpf', px + 2, ry, pw - 4, lpf_h, function()
+    m:toggle_fade_lpf(snap, which)
+    self.fade_popup = nil
+    v.redraw = true
+  end)
 end
 
 function M:open_time_fmt_menu()
@@ -703,7 +778,7 @@ function M:draw(W, H)
       local d2 = snap[fcfg.d2_k] or 0
       local sh = math.floor(snap[fcfg.sh_k] or 0)
       self:draw_fade_box('fade_box_' .. fcfg.which, x_box, y + 1, box_w, 20, fcfg.which == 'out', sh, d1, d2, pal,
-        function() self:open_fade_menu(snap, fcfg.which) end,
+        function() self:open_fade_menu(snap, fcfg.which, x_box, y + 21) end,
         { kind = 'fade_c1', snap = snap, which = fcfg.which, initial = d1 })
 
       local c1_txt = snap.mixed[fcfg.d1_k] and '*' or ('%.2f'):format(d1)
