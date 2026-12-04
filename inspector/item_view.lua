@@ -87,14 +87,72 @@ local function eval_fade_curve(t, is_out, shape, dir, dir2)
   return clamp(y, 0, 1)
 end
 
--- Palette matching Reaper Inspector's dark neutral surface (adapts softly for light themes).
-local function palette(theme)
-  local light = false
-  local bg = theme and theme.colors and theme.colors.col_main_bg2
-  if bg and (0.212 * bg[1] + 0.701 * bg[2] + 0.087 * bg[3]) > 145 then light = true end
+local function luma(c) return 0.212 * c[1] + 0.701 * c[2] + 0.087 * c[3] end
+local function mix(a, b, t)
+  return {
+    math.floor(a[1] + (b[1] - a[1]) * t + 0.5),
+    math.floor(a[2] + (b[2] - a[2]) * t + 0.5),
+    math.floor(a[3] + (b[3] - a[3]) * t + 0.5),
+  }
+end
+local function shift(c, d)
+  return { clamp(c[1] + d, 0, 255), clamp(c[2] + d, 0, 255), clamp(c[3] + d, 0, 255) }
+end
+
+-- Palette adapting to the active theme, with first-class matching for Reapertips themes
+-- (v1.95 Dark/Green/Purple/Hybrid/Light and v1.90/Custom2).
+local function palette(theme, bm)
+  local colors = theme and theme.colors or {}
+  local is_rt = theme and (theme.layout == 'reapertips2' or (theme.layout == 'reapertips' and not theme.stock6)) or false
+  local fx_txt = colors.mcp_fx_normal or { 216, 216, 216 }
+  local mixer_bg = colors.col_mixerbg
+  local light = (mixer_bg and luma(mixer_bg) > 145) or (luma(fx_txt) < 105)
+  local accent = colors.col_vumid or colors.mcp_send_midihw or (light and { 46, 122, 214 } or { 70, 185, 254 })
+  local has_cell_art = is_rt and bm and bm:get('mcp_fxlist_norm', true) ~= nil
+  local has_dd_art = is_rt and bm and bm:get('custom_mcp_dropdown_bg', true) ~= nil
+  local has_dd_arrow = is_rt and bm and bm:get('custom_mcp_dropdown_arrow', true) ~= nil
+
+  if is_rt then
+    local bg
+    if light then
+      bg = mixer_bg or { 206, 208, 212 }
+    else
+      -- Match the Reapertips rack backdrop directly below (view.lua uses 61,61,61 for v1.90/v1.95 racks).
+      bg = (theme.layout == 'reapertips2' and (theme.version or 2) <= 1) and { 51, 51, 51 } or { 61, 61, 61 }
+      if mixer_bg and math.abs(luma(mixer_bg) - 61) > 18 then
+        bg = mix(mixer_bg, { 61, 61, 61 }, 0.35)
+      end
+    end
+    local text = fx_txt
+    local label = mix(text, bg, light and 0.34 or 0.36)
+    local dim = mix(text, bg, light and 0.56 or 0.58)
+    local field = light and shift(bg, 22) or shift(bg, -24)
+    local field_hover = light and shift(bg, 30) or shift(bg, -16)
+    local field_disabled = light and shift(bg, 6) or shift(bg, -12)
+    local header = light and shift(bg, -12) or shift(bg, -14)
+    local header_hover = light and shift(bg, -20) or shift(bg, -6)
+    local btn = light and shift(bg, -8) or shift(bg, -10)
+    local btn_hover = light and shift(bg, -18) or shift(bg, 2)
+    local border = light and shift(bg, -42) or shift(bg, 16)
+    local divider = light and shift(bg, -54) or { 22, 22, 24 }
+    local slider_bg = light and shift(bg, -22) or shift(bg, -30)
+    local hi = light and { 255, 255, 255, 90 } or { 255, 255, 255, 24 }
+    return {
+      is_rt = true, light = light,
+      has_cell_art = has_cell_art, has_dd_art = has_dd_art, has_dd_arrow = has_dd_arrow,
+      bg = bg, header = header, header_hover = header_hover,
+      border = border, field = field, field_hover = field_hover, field_disabled = field_disabled,
+      btn = btn, btn_hover = btn_hover,
+      text = text, label = label, dim = dim,
+      accent = accent, curve = accent,
+      slider_bg = slider_bg, divider = divider, hi = hi,
+    }
+  end
+
   if light then
     return {
-      bg = { 214, 214, 218 },
+      light = true,
+      bg = mixer_bg or { 214, 214, 218 },
       header = { 196, 198, 204 },
       header_hover = { 184, 188, 196 },
       border = { 160, 162, 168 },
@@ -106,29 +164,31 @@ local function palette(theme)
       text = { 26, 26, 30 },
       label = { 82, 84, 90 },
       dim = { 126, 128, 134 },
-      accent = { 46, 122, 214 },
-      curve = { 34, 114, 210 },
+      accent = accent,
+      curve = accent,
       slider_bg = { 186, 188, 194 },
       divider = { 150, 152, 158 },
+      hi = { 255, 255, 255, 80 },
     }
   end
   return {
-    bg = { 34, 35, 38 },
-    header = { 44, 46, 50 },
-    header_hover = { 54, 56, 62 },
-    border = { 62, 64, 70 },
-    field = { 25, 26, 29 },
-    field_hover = { 32, 34, 38 },
-    field_disabled = { 30, 31, 34 },
-    btn = { 50, 52, 58 },
-    btn_hover = { 64, 67, 75 },
-    text = { 224, 226, 232 },
+    bg = { 38, 39, 42 },
+    header = { 48, 50, 54 },
+    header_hover = { 58, 60, 66 },
+    border = { 66, 68, 74 },
+    field = { 26, 27, 30 },
+    field_hover = { 34, 36, 40 },
+    field_disabled = { 32, 33, 36 },
+    btn = { 52, 54, 60 },
+    btn_hover = { 66, 69, 77 },
+    text = fx_txt,
     label = { 148, 152, 160 },
     dim = { 98, 102, 110 },
-    accent = { 94, 174, 248 },
-    curve = { 116, 194, 255 },
+    accent = accent,
+    curve = accent,
     slider_bg = { 22, 23, 26 },
     divider = { 18, 19, 21 },
+    hi = { 255, 255, 255, 20 },
   }
 end
 
@@ -140,7 +200,7 @@ function M.new(view, options)
     model = ItemModel.new(view.r),
     options = options,
     open = {
-      item = sec.item ~= false,    -- Item properties open by default
+      item = sec.item == true,
       take = sec.take == true,
       pitch = sec.pitch == true,
       source = sec.source == true,
@@ -158,7 +218,7 @@ function M:enabled()
 end
 
 function M:hide_when_empty()
-  return self.options.hide_item_props_empty ~= false
+  return self.options.hide_item_props_empty == true
 end
 
 function M:toggle_section(key)
@@ -247,14 +307,22 @@ function M:draw_header(key, title, badge, y, W, pal, enabled)
   if not self:in_bounds(y, HEADER_H) then return end
   local v = self.view
   local hov = enabled and self:hover(0, y, W, HEADER_H)
-  v:rect(0, y, W, HEADER_H, hov and pal.header_hover or pal.header)
-  v:rect(0, y + HEADER_H - 0.5, W, 0.5, pal.divider)
+  if pal.has_cell_art then
+    local prev_a = v.bitmaps.alpha
+    if not enabled then v.bitmaps.alpha = 0.65 end
+    v:sprite('mcp_fxlist_norm', hov and 1 or 0, 1, y, W - 2, HEADER_H)
+    v.bitmaps.alpha = prev_a
+  else
+    v:rect(0, y, W, HEADER_H, hov and pal.header_hover or pal.header)
+    if pal.hi then v:rect(0, y, W, 0.5, pal.hi) end
+    v:rect(0, y + HEADER_H - 0.5, W, 0.5, pal.divider)
+  end
   local arrow = (enabled and self.open[key]) and '▾' or '▸'
   local tc = enabled and pal.text or pal.dim
-  v:text(arrow, 4, y, 12, HEADER_H, enabled and pal.accent or pal.dim, 'main', 0)
-  v:text(title, 15, y, W - 20, HEADER_H, tc, 'bold', 0)
+  v:text(arrow, 6, y, 12, HEADER_H, enabled and pal.accent or pal.dim, 'main', 0)
+  v:text(title, 17, y, W - 24, HEADER_H, tc, 'bold', 0)
   if badge and badge ~= '' then
-    v:text(badge, 15, y, W - 20, HEADER_H, pal.label, 'main', 2)
+    v:text(badge, 17, y, W - 24, HEADER_H, pal.label, 'main', 2)
   end
   if enabled then
     self:register_hit('hdr:' .. key, 0, y, W, HEADER_H, {
@@ -272,14 +340,31 @@ function M:draw_field(id, x, y, w, h, text, pal, opts)
   local v = self.view
   local disabled = opts.disabled == true
   local hov = (not disabled) and self:hover(x, y, w, h)
-  local bg = disabled and pal.field_disabled or (hov and pal.field_hover or pal.field)
-  v:rect(x, y, w, h, bg)
-  self:draw_border(x, y, w, h, hov and pal.accent or pal.border)
+  local drew_dd = false
+  if opts.dropdown and pal.has_dd_art then
+    local prev_a = v.bitmaps.alpha
+    if disabled then v.bitmaps.alpha = 0.55 end
+    drew_dd = v:sprite('custom_mcp_dropdown_bg', 0, x, y, w, h) == true
+    v.bitmaps.alpha = prev_a
+    if drew_dd and hov then self:draw_border(x, y, w, h, pal.accent) end
+  end
+  if not drew_dd then
+    local bg = disabled and pal.field_disabled or (hov and pal.field_hover or pal.field)
+    v:rect(x, y, w, h, bg)
+    self:draw_border(x, y, w, h, hov and pal.accent or pal.border)
+  end
   local tc = disabled and pal.dim or pal.text
-  local pad_r = opts.dropdown and 11 or 3
-  v:text(text, x + 3, y, math.max(4, w - 3 - pad_r), h, tc, 'main', opts.align or 0)
+  local pad_r = opts.dropdown and 12 or 3
+  v:text(text, x + 4, y, math.max(4, w - 4 - pad_r), h, tc, 'main', opts.align or 0)
   if opts.dropdown then
-    v:text('▾', x + w - 10, y, 8, h, disabled and pal.dim or pal.label, 'main', 1)
+    if pal.has_dd_arrow and drew_dd then
+      local prev_a = v.bitmaps.alpha
+      if disabled then v.bitmaps.alpha = 0.45 end
+      v:sprite('custom_mcp_dropdown_arrow', 0, x + w - 11, y + math.floor((h - 8) / 2), 8, 8)
+      v.bitmaps.alpha = prev_a
+    else
+      v:text('▾', x + w - 10, y, 8, h, disabled and pal.dim or pal.label, 'main', 1)
+    end
   end
   if not disabled then
     self:register_hit(id, x, y, w, h, opts)
@@ -319,8 +404,15 @@ function M:draw_button(id, x, y, w, h, label, pal, opts)
   local v = self.view
   local disabled = opts.disabled == true
   local hov = (not disabled) and self:hover(x, y, w, h)
-  v:rect(x, y, w, h, disabled and pal.field_disabled or (hov and pal.btn_hover or pal.btn))
-  self:draw_border(x, y, w, h, hov and pal.accent or pal.border)
+  if pal.has_cell_art then
+    local prev_a = v.bitmaps.alpha
+    if disabled then v.bitmaps.alpha = 0.55 end
+    v:sprite('mcp_fxlist_norm', hov and 1 or 0, x, y, w, h)
+    v.bitmaps.alpha = prev_a
+  else
+    v:rect(x, y, w, h, disabled and pal.field_disabled or (hov and pal.btn_hover or pal.btn))
+    self:draw_border(x, y, w, h, hov and pal.accent or pal.border)
+  end
   v:text(label, x + 2, y, math.max(4, w - 4), h, disabled and pal.dim or pal.text, 'main', 1)
   if not disabled then
     self:register_hit(id, x, y, w, h, opts)
@@ -440,7 +532,7 @@ end
 function M:draw(W, H)
   self.panel_h = 0
   self.content_h = 0
-  if not self:enabled() or W < M.MIN_WIDTH then
+  if not self:enabled() or W < M.MIN_WIDTH or not self.view.r.CountSelectedMediaItems then
     self.snapshot = nil
     return 0
   end
@@ -452,10 +544,11 @@ function M:draw(W, H)
     return 0
   end
 
-  local pal = palette(self.view.theme)
+  local pal = palette(self.view.theme, self.view.bitmaps)
   local content_h = self:measure_height(snap ~= nil)
-  local min_strip = H >= 440 and 320 or math.floor(H * 0.65)
-  local max_h = math.max(HEADER_H * 4 + 2, H - min_strip)
+  -- Always leave enough vertical room for the mixer strip below (at least 340 pt on normal windows).
+  if H < 340 + HEADER_H * 4 + 2 then return 0 end
+  local max_h = H - 340
   local panel_h = math.min(content_h, math.max(0, max_h))
   if panel_h <= 0 then return 0 end
 

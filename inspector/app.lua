@@ -94,7 +94,7 @@ function M:menu()
   local d=self.g.dock(-1)
   local out=self.view.options.output_strip~=false
   local show_ip=self.view.options.show_item_props~=false
-  local hide_ip=self.view.options.hide_item_props_empty~=false
+  local hide_ip=self.view.options.hide_item_props_empty==true
   local full=self.view.options.full_theme_artwork
   local smart=self.view.options.smart_freeze==true
   local esc=self.escape_closes==true
@@ -165,9 +165,9 @@ function M:start()
     load_theme=function() self:choose_theme() end,menu=function() self:menu() end,status=err or '',
     output_strip=self:get('output_strip')~='0',set_output=function(on) self:set_output(on) end,
     show_item_props=self:get('show_item_props')~='0',
-    hide_item_props_empty=self:get('hide_item_props_empty')~='0',
+    hide_item_props_empty=self:get('hide_item_props_empty')=='1',
     sections={
-      item=self:get('item_sec_item')~='0',
+      item=self:get('item_sec_item')=='1',
       take=self:get('item_sec_take')=='1',
       pitch=self:get('item_sec_pitch')=='1',
       source=self:get('item_sec_source')=='1',

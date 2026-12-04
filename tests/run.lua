@@ -3714,25 +3714,46 @@ test('Item Properties panel: top full-width layout, hide-when-empty default, dis
   local app = App.new(h, g); assert(app:start())
   g.ext_retina = 2; g.w = 2 * 220; g.h = 2 * 820
 
-  -- With no item selected and default hide_item_props_empty=true, top_h is 0
+  -- Default: hide_item_props_empty=false -> shows 4 closed headers even when no item is selected
+  app:frame()
+  assert(app.view.top_h > 60, 'collapsed headers shown by default when no item is selected')
+  assert(not app.view.hits['item:hdr:item'], 'headers disabled when no item is selected')
+
+  -- Check "Hide item properties when nothing selected" (menu entry 4): hides panel when empty
+  g.menu = 4; app:menu(); eq(h.ext['ReaperInspector/hide_item_props_empty'], '1')
   app:frame()
   eq(app.view.top_h, 0)
 
-  -- Uncheck "Hide item properties when nothing selected" (menu entry 4): shows 4 dimmed headers
+  -- Uncheck it again so closed headers remain visible when empty
   g.menu = 4; app:menu(); eq(h.ext['ReaperInspector/hide_item_props_empty'], '0')
-  app:frame()
-  assert(app.view.top_h > 60, 'collapsed headers shown when hide-when-empty is off')
-  assert(not app.view.hits['item:hdr:item'], 'headers disabled when no item is selected')
 
-  -- Select an item: Item properties section is open by default and track strip shifts down cleanly
+  -- Select an item: sections start closed until opened; click Item properties header to open it
   h.selected_items = { it1 }
   app:frame()
+  local item_hdr = assert(app.view.hits['item:hdr:item'])
+  g.mouse_x = (item_hdr.x + 20) * app.view.scale
+  g.mouse_y = (item_hdr.y + item_hdr.h / 2) * app.view.scale
+  g.mouse_cap = 1; app:frame(); g.mouse_cap = 0; app:frame()
   local top_open = app.view.top_h
   assert(top_open > 150, 'Item properties section expanded')
   assert(app.view.hits['item:fade_box_in'], 'visual fade-in curve box hit registered')
   assert(app.view.hits['item:fade_box_out'], 'visual fade-out curve box hit registered')
   local mute_hit = assert(app.view.hits.B_MUTE, 'track strip mute hit still present below item panel')
   assert(mute_hit.y >= top_open, 'track strip controls sit below item properties panel')
+
+  -- Verify Master send label is drawn inside the Master send button (regression for oy offset)
+  g.calls = {}
+  local orig_drawstr = g.drawstr
+  local master_y
+  g.drawstr = function(txt, ...)
+    if txt == 'Master send' or txt == 'Master' then master_y = g.y / app.view.scale end
+    return orig_drawstr(txt, ...)
+  end
+  app:frame()
+  g.drawstr = orig_drawstr
+  local out_hit = assert(app.view.hits.output, 'output button hit exists')
+  assert(master_y and master_y >= out_hit.y - 2 and master_y <= out_hit.y + out_hit.h,
+    ('Master send text (%s) must stay on its button [%s..%s]'):format(tostring(master_y), out_hit.y, out_hit.y + out_hit.h))
 
   -- Clicking track mute below the item panel still toggles the track mute cleanly
   g.mouse_x = (mute_hit.x + mute_hit.w / 2) * app.view.scale
@@ -3760,12 +3781,21 @@ test('Item Properties panel: top full-width layout, hide-when-empty default, dis
   app.view.item_panel.open.pitch = true
   app.view.item_panel.open.source = true
   g.h = 2 * 560; app:frame()
-  assert(app.view.top_h <= 240, 'item panel capped so mixer strip retains >= 320 pt')
+  assert(app.view.top_h <= 220, 'item panel capped so mixer strip retains >= 340 pt')
   assert(app.view.item_panel.content_h > app.view.top_h, 'content overflows into scrollable area')
   g.mouse_x = 80 * app.view.scale; g.mouse_y = 40 * app.view.scale; g.mouse_wheel = -120
   app:frame()
   assert(app.view.item_panel.scroll > 0, 'mouse wheel scrolls item properties panel')
-  g.h = 2 * 820
+  g.h = 2 * 820; app:frame()
+
+  -- Dragging the shifted track fader below the open Item Properties panel moves track volume
+  local fhit = assert(app.view.hits.D_VOL, 'track fader hit exists')
+  g.mouse_x = (fhit.x + fhit.w / 2) * app.view.scale
+  g.mouse_y = (fhit.fader_y + (fhit.oy or 0)) * app.view.scale
+  g.mouse_cap = 1; app:frame()
+  g.mouse_y = g.mouse_y + 40 * app.view.scale; app:frame()
+  g.mouse_cap = 0; app:frame()
+  assert(h.a.values.D_VOL < 1, 'shifted track fader moves volume cleanly')
 
   -- Narrow panel (< 172 pt) hides Item properties gracefully
   g.w = 2 * 140; app:frame()

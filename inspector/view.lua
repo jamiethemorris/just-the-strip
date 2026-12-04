@@ -4382,8 +4382,8 @@ function M:strip(s,W,H)
     do
       local g,sc,fy,fh=self.g,self.scale
       local f=bm and bm:face(share and 'mcp_fxlist_norm' or oart,0,(share and FX or dx)+self.ox,y+dy,share and FW or OW+dw,srow,self.scale)
-      if f then fy,fh=self:px(y+dy)+f.y,f.h
-      else fy=self:px(y+dy+1);fh=self:px(y+dy+srow-1)-fy end
+      if f then fy,fh=self:pxy(y+dy)+f.y,f.h
+      else fy=self:pxy(y+dy+1);fh=self:pxy(y+dy+srow-1)-fy end
       local top,ink_end=self:cap_ink()
       g.setfont(2);g.set(c[1]/255,c[2]/255,c[3]/255,(c[4] or 255)/255)
       g.x,g.y=self:pxx(ol),math.floor((2*fy+fh-top-ink_end)/2+.5)
@@ -4439,7 +4439,7 @@ function M:strip(s,W,H)
   -- What actually ended up on screen decides whether text over it is light or dark.
   local function shade(x,y)
     local g=self.g;local dest,gx,gy=g.dest,g.x,g.y
-    g.dest,g.x,g.y=-1,self:pxx(x),self:px(y)
+    g.dest,g.x,g.y=-1,self:pxx(x),self:pxy(y)
     local r,gg,b=g.getpixel()
     g.dest,g.x,g.y=dest,gx,gy
     return luma({r*255,gg*255,b*255})<=100 and bright or dark
@@ -4496,7 +4496,7 @@ function M:strip(s,W,H)
     self:pan_pair(s,W,ky,(not stock6 or L>=320) and T+66 or nil,ptext)
   else
     if not self:sprite(panArt,0,kx,ky,kw,kh) and self.g.circle then
-      self.g.set(.13,.13,.13,1);self.g.circle(self:pxx(kx+kw/2),self:px(ky+kh/2),self:px(kw/2-1),1,1);self.g.a=1
+      self.g.set(.13,.13,.13,1);self.g.circle(self:pxx(kx+kw/2),self:pxy(ky+kh/2),self:px(kw/2-1),1,1);self.g.a=1
     end
     -- PhaseLab's marker dot and (in the artwork experiment) CSIX's whole knob face are stack frames.
     -- The experiment has no native knob size to go by, so it fits the frame to the cap it draws.
