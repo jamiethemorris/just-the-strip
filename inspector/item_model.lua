@@ -556,7 +556,7 @@ function M:edit(snap, label, fn)
 end
 
 function M:set_item_value(snap, key, value, label)
-  return self:edit(snap, label or ('Inspector: ' .. key), function(_, items)
+  return self:edit(snap, label or ('Just the Strip: ' .. key), function(_, items)
     local r = self.r
     for _, e in ipairs(items) do
       r.SetMediaItemInfo_Value(e.item, key, value)
@@ -569,7 +569,7 @@ end
 function M:toggle_item_flag(snap, key, label)
   local next_val = snap[key] and 0 or 1
   if key == 'C_LOCK' then
-    return self:edit(snap, label or 'Inspector: Lock item', function(_, items)
+    return self:edit(snap, label or 'Just the Strip: Lock item', function(_, items)
       local r = self.r
       for _, e in ipairs(items) do
         local cur = math.floor(r.GetMediaItemInfo_Value(e.item, 'C_LOCK') or 0)
@@ -584,7 +584,7 @@ function M:toggle_item_flag(snap, key, label)
 end
 
 function M:set_item_timebase(snap, mode, auto)
-  return self:edit(snap, 'Inspector: Item timebase', function(_, items)
+  return self:edit(snap, 'Just the Strip: Item timebase', function(_, items)
     local r = self.r
     for _, e in ipairs(items) do
       r.SetMediaItemInfo_Value(e.item, 'C_BEATATTACHMODE', mode)
@@ -601,7 +601,7 @@ function M:set_fade_shape(snap, which, shape_id)
   local dk = which == 'in' and 'D_FADEINDIR' or 'D_FADEOUTDIR'
   local dn1 = which == 'in' and 'D_FADEINDIR_NEW' or 'D_FADEOUTDIR_NEW'
   local dn2 = which == 'in' and 'D_FADEINDIR2_NEW' or 'D_FADEOUTDIR2_NEW'
-  return self:edit(snap, 'Inspector: Fade ' .. which .. ' shape', function(_, items)
+  return self:edit(snap, 'Just the Strip: Fade ' .. which .. ' shape', function(_, items)
     local r = self.r
     local v2 = self:has_fade_v2()
     for _, e in ipairs(items) do
@@ -621,7 +621,7 @@ function M:set_fade_curve(snap, which, c1, c2)
   local dk = which == 'in' and 'D_FADEINDIR' or 'D_FADEOUTDIR'
   local dn1 = which == 'in' and 'D_FADEINDIR_NEW' or 'D_FADEOUTDIR_NEW'
   local dn2 = which == 'in' and 'D_FADEINDIR2_NEW' or 'D_FADEOUTDIR2_NEW'
-  return self:edit(snap, 'Inspector: Fade ' .. which .. ' curve', function(_, items)
+  return self:edit(snap, 'Just the Strip: Fade ' .. which .. ' curve', function(_, items)
     local r = self.r
     local v2 = self:has_fade_v2()
     for _, e in ipairs(items) do
@@ -642,7 +642,7 @@ end
 function M:toggle_fade_lpf(snap, which)
   local bit = which == 'in' and 1 or 2
   local on = not (which == 'in' and snap.fadein_lpf or snap.fadeout_lpf)
-  return self:edit(snap, 'Inspector: Low pass fade ' .. which, function(_, items)
+  return self:edit(snap, 'Just the Strip: Low pass fade ' .. which, function(_, items)
     local r = self.r
     for _, e in ipairs(items) do
       local cur = math.floor(r.GetMediaItemInfo_Value(e.item, 'I_FADELPF') or 0)
@@ -658,7 +658,7 @@ function M:toggle_no_autofades(snap)
   local r = self.r
   if not r.GetItemStateChunk or not r.SetItemStateChunk then return false end
   local target = not snap.no_autofades
-  return self:edit(snap, 'Inspector: No autofades', function(p, items)
+  return self:edit(snap, 'Just the Strip: No autofades', function(p, items)
     for _, e in ipairs(items) do
       local ok, chunk = r.GetItemStateChunk(e.item, '', false)
       if ok and chunk then
@@ -671,7 +671,7 @@ function M:toggle_no_autofades(snap)
 end
 
 function M:set_active_take(snap, index)
-  return self:edit(snap, 'Inspector: Active take', function(_, items)
+  return self:edit(snap, 'Just the Strip: Active take', function(_, items)
     local r = self.r
     for _, e in ipairs(items) do
       local n = r.CountTakes and r.CountTakes(e.item) or 0
@@ -685,7 +685,7 @@ function M:set_active_take(snap, index)
 end
 
 function M:set_take_value(snap, key, value, label)
-  return self:edit(snap, label or ('Inspector: Take ' .. key), function(_, items)
+  return self:edit(snap, label or ('Just the Strip: Take ' .. key), function(_, items)
     local r = self.r
     local touched = false
     for _, e in ipairs(items) do
@@ -701,7 +701,7 @@ end
 
 function M:set_take_vol(snap, abs_gain)
   abs_gain = clamp(abs_gain, 0, 15.848931924611135) -- up to +24 dB
-  return self:edit(snap, 'Inspector: Take volume', function(_, items)
+  return self:edit(snap, 'Just the Strip: Take volume', function(_, items)
     local r = self.r
     local touched = false
     for _, e in ipairs(items) do
@@ -719,7 +719,7 @@ end
 
 function M:toggle_take_phase(snap)
   local target_inv = not snap.T_PHASE_INV
-  return self:edit(snap, 'Inspector: Invert take phase', function(_, items)
+  return self:edit(snap, 'Just the Strip: Invert take phase', function(_, items)
     local r = self.r
     local touched = false
     for _, e in ipairs(items) do
@@ -738,7 +738,7 @@ end
 
 function M:set_take_name(snap, name)
   if not self.r.GetSetMediaItemTakeInfo_String then return false end
-  return self:edit(snap, 'Inspector: Rename take', function(_, items)
+  return self:edit(snap, 'Just the Strip: Rename take', function(_, items)
     local r = self.r
     local touched = false
     for _, e in ipairs(items) do
@@ -754,11 +754,11 @@ end
 
 function M:set_pitch_mode(snap, algo_id, sub_id)
   local packed = algo_id < 0 and -1 or (((algo_id & 0xFFFF) << 16) | ((sub_id or 0) & 0xFFFF))
-  return self:set_take_value(snap, 'I_PITCHMODE', packed, 'Inspector: Pitch/stretch mode')
+  return self:set_take_value(snap, 'I_PITCHMODE', packed, 'Just the Strip: Pitch/stretch mode')
 end
 
 function M:set_stretch_mode(snap, mode_bits)
-  return self:edit(snap, 'Inspector: Stretch marker mode', function(_, items)
+  return self:edit(snap, 'Just the Strip: Stretch marker mode', function(_, items)
     local r = self.r
     local touched = false
     for _, e in ipairs(items) do
@@ -818,7 +818,7 @@ end
 function M:set_section(snap, enabled, start_s, len_s, fade_s)
   local r = self.r
   if not r.GetItemStateChunk or not r.SetItemStateChunk then return false end
-  return self:edit(snap, 'Inspector: Source section', function(_, items)
+  return self:edit(snap, 'Just the Strip: Source section', function(_, items)
     local touched = false
     for _, e in ipairs(items) do
       local ok, chunk = r.GetItemStateChunk(e.item, '', false)
@@ -847,7 +847,7 @@ function M:choose_new_file(snap)
   local cur = snap.source and snap.source.path or ''
   local ok, path = r.GetUserFileNameForRead(cur, 'Choose new media source file', '')
   if not ok or not path or path == '' then return false end
-  return self:edit(snap, 'Inspector: Choose new source file', function(_, items)
+  return self:edit(snap, 'Just the Strip: Choose new source file', function(_, items)
     local touched = false
     for _, e in ipairs(items) do
       if e.take then
@@ -890,7 +890,7 @@ function M:rename_source_file(snap)
     if r.Main_OnCommandEx then r.Main_OnCommandEx(40439, 0, snap.project) end -- Item: Set selected media online
     return false, 'Rename failed: ' .. tostring(err)
   end
-  local applied = self:edit(snap, 'Inspector: Rename source file', function(_, items)
+  local applied = self:edit(snap, 'Just the Strip: Rename source file', function(_, items)
     local touched = false
     for _, e in ipairs(items) do
       if e.take then

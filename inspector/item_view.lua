@@ -750,12 +750,12 @@ function M:draw(W, H)
         action = function()
           self:prompt('Item position', 'Position (' .. fmt .. ')', pos_txt == '*' and '0:00.000' or pos_txt, function(val)
             local sec = m:parse_time(val, fmt, true)
-            if sec and sec >= 0 then m:set_item_value(snap, 'D_POSITION', sec, 'Inspector: Item position') end
+            if sec and sec >= 0 then m:set_item_value(snap, 'D_POSITION', sec, 'Just the Strip: Item position') end
           end)
         end,
         drag = {
           kind = 'item_num', snap = snap, key = 'D_POSITION', initial = snap.D_POSITION,
-          step = 0.01, min = 0, label = 'Inspector: Item position',
+          step = 0.01, min = 0, label = 'Just the Strip: Item position',
         },
         menu = function() self:open_time_fmt_menu() end,
       })
@@ -764,12 +764,12 @@ function M:draw(W, H)
         action = function()
           self:prompt('Item length', 'Length (' .. fmt .. ')', len_txt == '*' and '0:01.000' or len_txt, function(val)
             local sec = m:parse_time(val, fmt, false)
-            if sec and sec > 0.001 then m:set_item_value(snap, 'D_LENGTH', sec, 'Inspector: Item length') end
+            if sec and sec > 0.001 then m:set_item_value(snap, 'D_LENGTH', sec, 'Just the Strip: Item length') end
           end)
         end,
         drag = {
           kind = 'item_num', snap = snap, key = 'D_LENGTH', initial = snap.D_LENGTH,
-          step = 0.01, min = 0.001, label = 'Inspector: Item length',
+          step = 0.01, min = 0.001, label = 'Just the Strip: Item length',
         },
         menu = function() self:open_time_fmt_menu() end,
       })
@@ -790,14 +790,14 @@ function M:draw(W, H)
         action = function()
           self:prompt('Snap offset', 'Snap offset (' .. fmt .. ')', snap_txt == '*' and '0:00.000' or snap_txt, function(val)
             local sec = m:parse_time(val, fmt, false)
-            if sec and sec >= 0 then m:set_item_value(snap, 'D_SNAPOFFSET', sec, 'Inspector: Snap offset') end
+            if sec and sec >= 0 then m:set_item_value(snap, 'D_SNAPOFFSET', sec, 'Just the Strip: Snap offset') end
           end)
         end,
         drag = {
           kind = 'item_num', snap = snap, key = 'D_SNAPOFFSET', initial = snap.D_SNAPOFFSET,
-          step = 0.005, min = 0, label = 'Inspector: Snap offset',
+          step = 0.005, min = 0, label = 'Just the Strip: Snap offset',
         },
-        double = function() m:set_item_value(snap, 'D_SNAPOFFSET', 0, 'Inspector: Reset snap offset'); v.redraw = true end,
+        double = function() m:set_item_value(snap, 'D_SNAPOFFSET', 0, 'Just the Strip: Reset snap offset'); v.redraw = true end,
       })
       local fmt_lbl = 'Time'
       for _, f in ipairs(ItemModel.TIME_FORMATS) do
@@ -836,14 +836,14 @@ function M:draw(W, H)
         action = function()
           self:prompt('Fade ' .. fcfg.which, 'Fade ' .. fcfg.which .. ' (' .. fmt .. ')', f_txt == '*' and '0:00.000' or f_txt, function(val)
             local sec = m:parse_time(val, fmt, false)
-            if sec and sec >= 0 then m:set_item_value(snap, fcfg.len_k, sec, 'Inspector: Fade ' .. fcfg.which) end
+            if sec and sec >= 0 then m:set_item_value(snap, fcfg.len_k, sec, 'Just the Strip: Fade ' .. fcfg.which) end
           end)
         end,
         drag = {
           kind = 'item_num', snap = snap, key = fcfg.len_k, initial = f_len,
-          step = 0.005, min = 0, label = 'Inspector: Fade ' .. fcfg.which,
+          step = 0.005, min = 0, label = 'Just the Strip: Fade ' .. fcfg.which,
         },
-        double = function() m:set_item_value(snap, fcfg.len_k, 0, 'Inspector: Clear fade ' .. fcfg.which); v.redraw = true end,
+        double = function() m:set_item_value(snap, fcfg.len_k, 0, 'Just the Strip: Clear fade ' .. fcfg.which); v.redraw = true end,
       })
 
       local d1 = snap[fcfg.d1_k] or 0
@@ -935,7 +935,7 @@ function M:draw(W, H)
           for _, mm in ipairs(ItemModel.MIX_MODES) do
             items[#items + 1] = {
               mm.label,
-              function() m:set_item_value(snap, 'I_MIXFLAG', mm.id, 'Inspector: Item mix behavior'); v.redraw = true end,
+              function() m:set_item_value(snap, 'I_MIXFLAG', mm.id, 'Just the Strip: Item mix behavior'); v.redraw = true end,
               checked = (not snap.mixed.I_MIXFLAG and mix_id == mm.id),
             }
           end
@@ -949,11 +949,11 @@ function M:draw(W, H)
     do
       local cw3 = math.floor(iw / 3)
       self:draw_checkbox('loop', ix, y, cw3, 15, 'Loop', snap.B_LOOPSRC, snap.mixed.B_LOOPSRC, pal,
-        function() m:toggle_item_flag(snap, 'B_LOOPSRC', 'Inspector: Loop source') end)
+        function() m:toggle_item_flag(snap, 'B_LOOPSRC', 'Just the Strip: Loop source') end)
       self:draw_checkbox('mute', ix + cw3, y, cw3, 15, 'Mute', snap.B_MUTE, snap.mixed.B_MUTE, pal,
-        function() m:toggle_item_flag(snap, 'B_MUTE', 'Inspector: Mute item') end)
+        function() m:toggle_item_flag(snap, 'B_MUTE', 'Just the Strip: Mute item') end)
       self:draw_checkbox('lock', ix + cw3 * 2, y, iw - cw3 * 2, 15, 'Lock', snap.C_LOCK, snap.mixed.C_LOCK, pal,
-        function() m:toggle_item_flag(snap, 'C_LOCK', 'Inspector: Lock item') end)
+        function() m:toggle_item_flag(snap, 'C_LOCK', 'Just the Strip: Lock item') end)
       y = y + 16
     end
 
@@ -963,7 +963,7 @@ function M:draw(W, H)
       self:draw_checkbox('no_autofades', ix, y, w_af, 15, 'No autofades', snap.no_autofades, snap.mixed.no_autofades, pal,
         function() m:toggle_no_autofades(snap) end)
       self:draw_checkbox('play_all', ix + w_af, y, iw - w_af, 15, 'Play all', snap.B_ALLTAKESPLAY, snap.mixed.B_ALLTAKESPLAY, pal,
-        function() m:toggle_item_flag(snap, 'B_ALLTAKESPLAY', 'Inspector: Play all takes') end)
+        function() m:toggle_item_flag(snap, 'B_ALLTAKESPLAY', 'Just the Strip: Play all takes') end)
       y = y + 16
     end
 
@@ -1039,14 +1039,14 @@ function M:draw(W, H)
         action = function()
           self:prompt('Start in source', 'Start offset (' .. fmt .. ')', st_txt == '*' and '0:00.000' or st_txt, function(val)
             local sec = m:parse_time(val, fmt, false)
-            if sec and sec >= 0 then m:set_take_value(snap, 'D_STARTOFFS', sec, 'Inspector: Start in source') end
+            if sec and sec >= 0 then m:set_take_value(snap, 'D_STARTOFFS', sec, 'Just the Strip: Start in source') end
           end)
         end,
         drag = {
           kind = 'take_num', snap = snap, key = 'D_STARTOFFS', initial = snap.T_D_STARTOFFS or 0,
-          step = 0.01, min = 0, label = 'Inspector: Start in source',
+          step = 0.01, min = 0, label = 'Just the Strip: Start in source',
         },
-        double = function() m:set_take_value(snap, 'D_STARTOFFS', 0, 'Inspector: Reset start in source'); v.redraw = true end,
+        double = function() m:set_take_value(snap, 'D_STARTOFFS', 0, 'Just the Strip: Reset start in source'); v.redraw = true end,
       })
       self:draw_field('take_pitch', lx2 + lw, y, rw2 - lw, 16, pt_txt, pal, {
         align = 2,
@@ -1054,14 +1054,14 @@ function M:draw(W, H)
         action = function()
           self:prompt('Pitch adjust', 'Semitones', pt_txt == '*' and '0' or pt_txt, function(val)
             local n = tonumber(val)
-            if n then m:set_take_value(snap, 'D_PITCH', clamp(n, -96, 96), 'Inspector: Take pitch') end
+            if n then m:set_take_value(snap, 'D_PITCH', clamp(n, -96, 96), 'Just the Strip: Take pitch') end
           end)
         end,
         drag = {
           kind = 'take_num', snap = snap, key = 'D_PITCH', initial = snap.T_D_PITCH or 0,
-          step = 0.1, min = -96, max = 96, label = 'Inspector: Take pitch',
+          step = 0.1, min = -96, max = 96, label = 'Just the Strip: Take pitch',
         },
-        double = function() m:set_take_value(snap, 'D_PITCH', 0, 'Inspector: Reset take pitch'); v.redraw = true end,
+        double = function() m:set_take_value(snap, 'D_PITCH', 0, 'Just the Strip: Reset take pitch'); v.redraw = true end,
       })
       y = y + 18
     end
@@ -1077,17 +1077,17 @@ function M:draw(W, H)
         action = function()
           self:prompt('Playback rate', 'Playback rate', rt_txt == '*' and '1.0' or rt_txt, function(val)
             local n = tonumber(val)
-            if n and n > 0.001 then m:set_take_value(snap, 'D_PLAYRATE', clamp(n, 0.01, 100), 'Inspector: Playback rate') end
+            if n and n > 0.001 then m:set_take_value(snap, 'D_PLAYRATE', clamp(n, 0.01, 100), 'Just the Strip: Playback rate') end
           end)
         end,
         drag = {
           kind = 'take_num', snap = snap, key = 'D_PLAYRATE', initial = snap.T_D_PLAYRATE or 1,
-          step = 0.005, min = 0.01, max = 100, label = 'Inspector: Playback rate',
+          step = 0.005, min = 0.01, max = 100, label = 'Just the Strip: Playback rate',
         },
-        double = function() m:set_take_value(snap, 'D_PLAYRATE', 1, 'Inspector: Reset playback rate'); v.redraw = true end,
+        double = function() m:set_take_value(snap, 'D_PLAYRATE', 1, 'Just the Strip: Reset playback rate'); v.redraw = true end,
       })
       self:draw_checkbox('ppitch', lx2, y, rw2, 16, 'Pres. pitch', snap.T_B_PPITCH, snap.mixed.T_B_PPITCH, pal,
-        function() m:set_take_value(snap, 'B_PPITCH', snap.T_B_PPITCH and 0 or 1, 'Inspector: Preserve pitch') end,
+        function() m:set_take_value(snap, 'B_PPITCH', snap.T_B_PPITCH and 0 or 1, 'Just the Strip: Preserve pitch') end,
         not has_t)
       y = y + 18
     end
@@ -1133,7 +1133,7 @@ function M:draw(W, H)
       self:draw_slider('take_pan_sl', ix + lw, y, sl_w, 16, norm, true, pal, {
         disabled = not has_t,
         drag = { kind = 'take_pan_slider', snap = snap, slider_x = ix + lw, w = sl_w },
-        double = function() m:set_take_value(snap, 'D_PAN', 0, 'Inspector: Reset take pan'); v.redraw = true end,
+        double = function() m:set_take_value(snap, 'D_PAN', 0, 'Just the Strip: Reset take pan'); v.redraw = true end,
       })
       local pan_txt = not has_t and '—' or (snap.mixed.T_D_PAN and '*' or format_pan(pan))
       self:draw_field('take_pan_val', ix + lw + sl_w + GAP, y, val_w, 16, pan_txt, pal, {
@@ -1142,10 +1142,10 @@ function M:draw(W, H)
         action = function()
           self:prompt('Take pan', 'Pan (-100%..100% or L/R)', pan_txt == '*' and 'center' or pan_txt, function(val)
             local p = parse_pan(val)
-            if p then m:set_take_value(snap, 'D_PAN', p, 'Inspector: Take pan') end
+            if p then m:set_take_value(snap, 'D_PAN', p, 'Just the Strip: Take pan') end
           end)
         end,
-        double = function() m:set_take_value(snap, 'D_PAN', 0, 'Inspector: Reset take pan'); v.redraw = true end,
+        double = function() m:set_take_value(snap, 'D_PAN', 0, 'Just the Strip: Reset take pan'); v.redraw = true end,
       })
       y = y + 18
     end
@@ -1171,7 +1171,7 @@ function M:draw(W, H)
           for _, cm in ipairs(ItemModel.CHAN_MODES) do
             items[#items + 1] = {
               cm.label,
-              function() m:set_take_value(snap, 'I_CHANMODE', cm.id, 'Inspector: Channel mode'); v.redraw = true end,
+              function() m:set_take_value(snap, 'I_CHANMODE', cm.id, 'Just the Strip: Channel mode'); v.redraw = true end,
               checked = (not snap.mixed.T_I_CHANMODE and cm_id == cm.id),
             }
           end
@@ -1275,15 +1275,15 @@ function M:draw(W, H)
           self:prompt('Stretch marker fade size', 'Fade size (ms)', ('%.1f'):format(fms), function(val)
             local n = tonumber((val:gsub('[mMsS%s]', '')))
             if n and n >= 0 then
-              m:set_take_value(snap, 'F_STRETCHFADESIZE', clamp(n / 1000, 0, 1), 'Inspector: Stretch fade size')
+              m:set_take_value(snap, 'F_STRETCHFADESIZE', clamp(n / 1000, 0, 1), 'Just the Strip: Stretch fade size')
             end
           end)
         end,
         drag = {
           kind = 'take_num', snap = snap, key = 'F_STRETCHFADESIZE', initial = snap.T_F_STRETCHFADESIZE or 0.0025,
-          step = 0.0005, min = 0, max = 1, label = 'Inspector: Stretch fade size',
+          step = 0.0005, min = 0, max = 1, label = 'Just the Strip: Stretch fade size',
         },
-        double = function() m:set_take_value(snap, 'F_STRETCHFADESIZE', 0.0025, 'Inspector: Reset stretch fade'); v.redraw = true end,
+        double = function() m:set_take_value(snap, 'F_STRETCHFADESIZE', 0.0025, 'Just the Strip: Reset stretch fade'); v.redraw = true end,
       })
       local sm_id = snap.stretch_mode or 0
       local sm_lbl = not has_t and '—' or (snap.mixed.T_I_STRETCHFLAGS and '*' or 'Project default')
@@ -1459,7 +1459,7 @@ function M:update_drag(mx, my, cap)
     local norm = clamp((mx - d.slider_x) / math.max(1, d.w), 0, 1)
     local pan = norm * 2 - 1
     if math.abs(pan) < 0.03 then pan = 0 end
-    m:set_take_value(d.snap, 'D_PAN', pan, 'Inspector: Take pan')
+    m:set_take_value(d.snap, 'D_PAN', pan, 'Just the Strip: Take pan')
   elseif d.kind == 'item_num' then
     local delta = ((mx - d.x) - (my - d.y)) * d.step * fine
     local nv = d.initial + delta

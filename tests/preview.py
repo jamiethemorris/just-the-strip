@@ -295,7 +295,7 @@ def main():
       local Theme, Model, View = dofile(root..'/inspector/theme.lua'), dofile(root..'/inspector/model.lua'), dofile(root..'/inspector/view.lua')
       local home = os.getenv('HOME')
       theme_path = theme_path or home..'/Library/Application Support/REAPER/ColorThemes/Reapertips Theme_Custom2.ReaperTheme'
-      local cache = (os.getenv('TMPDIR') or '/tmp'):gsub('/+$', '')..'/reaper-inspector-preview'
+      local cache = (os.getenv('TMPDIR') or '/tmp'):gsub('/+$', '')..'/just-the-strip-preview'
       local env = {cache = cache, mkdir = function(p) os.execute('mkdir -p "' .. p .. '"') end}
       if stock then env.stock = stock ~= '' and stock or home..'/Library/Application Support/REAPER/ColorThemes/Default_7.0'; env.own_art = full end
       local theme, err = Theme.resolve(theme_path, env)

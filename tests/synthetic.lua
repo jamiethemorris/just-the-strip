@@ -12,7 +12,7 @@ function M.host()
   h.GetResourcePath=function() return os.getenv('HOME')..'/Library/Application Support/REAPER' end
   h.GetLastColorThemeFile=function() return h.theme_file end
   h.theme_file=h.GetResourcePath()..'/ColorThemes/Reapertips Theme_Custom2.ReaperTheme'
-  h.cache=(os.getenv('TMPDIR') or '/tmp'):gsub('/+$','')..'/reaper-inspector-tests'
+  h.cache=(os.getenv('TMPDIR') or '/tmp'):gsub('/+$','')..'/just-the-strip-tests'
   h.RecursiveCreateDirectory=function(p) h.made=p;os.execute('mkdir -p "'..p..'"');return 1 end
   h.GetSetMediaTrackInfo_String=function(t,k,v,set)
     if k~='P_NAME' then return false,'' end
@@ -82,7 +82,7 @@ function M.gfx()
   g.blit=function(...) g.blits[#g.blits+1]={...} end
   g.getchar=function(c) if c==65536 then return g.flags or 0 end;return g.key end
   g.measurestr=function(s) return #s*10,20 end
-  g.init=function(_,w,h,d) g.w=w*2;g.h=h*2;g.dockstate=d or 0;g.initialized=true end
+  g.init=function(title,w,h,d) g.title=title;g.w=w*2;g.h=h*2;g.dockstate=d or 0;g.initialized=true end
   g.dock=function(d) if d>=0 then g.dockstate=d end;return g.dockstate,100,100,g.w/2,g.h/2 end
   g.showmenu=function(str) g.menus=g.menus or {};g.menus[#g.menus+1]=str;return g.menu or 0 end
   return g

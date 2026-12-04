@@ -1,12 +1,27 @@
 local here=debug.getinfo(1,'S').source:sub(2):match('^(.*[/\\])') or './'
 local Theme,Model,View=dofile(here..'theme.lua'),dofile(here..'model.lua'),dofile(here..'view.lua')
-local M={};M.__index=M;M.SECTION='ReaperInspector'
+local M={};M.__index=M;M.SECTION='JustTheStrip';M.LEGACY_SECTION='ReaperInspector'
+-- Saved choices carried over once from the section used before the rename. Runtime receipts (owner, stop, status...)
+-- and the 'theme' key of 0.3 and earlier are not choices and stay behind.
+M.MIGRATED_KEYS={'theme_choice','dock','width','height','output_strip','show_item_props','hide_item_props_empty',
+  'item_sec_item','item_sec_take','item_sec_pitch','item_sec_source','item_time_fmt','smart_freeze','tk_fx_browser','escape_closes'}
+M.MIGRATED_MARKER='migrated_from_reaper_inspector'
 local function clamp(n,a,b) return math.max(a,math.min(b,n)) end
 function M.new(r,g)
   return setmetatable({r=r,g=g,frames=0,closed=false},M)
 end
 function M:get(k) return self.r.GetExtState(M.SECTION,k) end
 function M:put(k,v,persist) self.r.SetExtState(M.SECTION,k,tostring(v or ''),persist==true) end
+-- One time only, so a choice later cleared here (theme_choice='' to follow REAPER's theme) never falls back to the old value.
+-- A value already saved under the new section is kept; the old section is left as it was.
+function M:migrate()
+  if self:get(M.MIGRATED_MARKER)=='1' then return end
+  for _,k in ipairs(M.MIGRATED_KEYS) do
+    local old=self.r.GetExtState(M.LEGACY_SECTION,k)
+    if old~='' and self:get(k)=='' then self:put(k,old,true) end
+  end
+  self:put(M.MIGRATED_MARKER,'1',true)
+end
 function M:owned() return self.owner and self:get('owner')==self.owner end
 function M:receipt(status)
   if not self:owned() then return end
@@ -41,7 +56,7 @@ end
 function M:env()
   local r=self.r
   -- stock: REAPER's own Default 7, borrowed for themes that have no layout here; own_art: the experimental checkbox.
-  return {cache=r.GetResourcePath()..'/Data/ReaperInspector/cache',mkdir=function(p) r.RecursiveCreateDirectory(p,0) end,
+  return {cache=r.GetResourcePath()..'/Data/JustTheStrip/cache',mkdir=function(p) r.RecursiveCreateDirectory(p,0) end,
     stock=r.GetResourcePath()..'/ColorThemes/Default_7.0',own_art=self.view and self.view.options.full_theme_artwork==true}
 end
 function M:apply(theme,path,err)
@@ -83,10 +98,10 @@ end
 function M:choose_theme()
   local choice=self.g.showmenu("Choose theme file or archive...|Enter asset folder...|Follow REAPER's theme")
   if choice==1 then
-    local ok,path=self.r.GetUserFileNameForRead(self.theme_path or '','Inspector: choose a .ReaperTheme or .ReaperThemeZip','')
+    local ok,path=self.r.GetUserFileNameForRead(self.theme_path or '','Just the Strip: choose a .ReaperTheme or .ReaperThemeZip','')
     if ok then self:load_path(path) end
   elseif choice==2 then
-    local ok,path=self.r.GetUserInputs('Inspector asset folder',1,'Folder path:,extrawidth=360',self.theme and not self.theme.zip and self.theme.dir or '')
+    local ok,path=self.r.GetUserInputs('Just the Strip asset folder',1,'Folder path:,extrawidth=360',self.theme and not self.theme.zip and self.theme.dir or '')
     if ok then self:load_path(path) end
   elseif choice==3 then self:follow() end
 end
@@ -100,7 +115,7 @@ function M:menu()
   local esc=self.escape_closes==true
   local model=self.view.model;local tk=model.tk_fx_browser
   local function mark(which) return tk==which and '!' or model:tk_installed(which) and '' or '#' end -- greyed when that browser is not installed
-  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock inspector|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..mark('main')..'Add FX with TK FX Browser|'..mark('mini')..'Add FX with TK FX Browser Mini|'..(esc and '!' or '')..'Escape closes inspector|Close inspector')
+  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock Just the Strip|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..mark('main')..'Add FX with TK FX Browser|'..mark('mini')..'Add FX with TK FX Browser Mini|'..(esc and '!' or '')..'Escape closes Just the Strip|Close Just the Strip')
   if choice==1 then
     local nextdock=(d&1)~=0 and (d&(~1)) or (d|1)
     self.g.dock(nextdock);self:put('dock',nextdock,true);self.view.drag=nil
@@ -149,6 +164,7 @@ function M:start()
   self:put('owner',self.owner);self:put('stop','');self.r.atexit(function() self:stop() end)
   if self.r.set_action_options then self.r.set_action_options(1) end
   self.r.defer(function() end) -- suppress REAPER automatic undo on every entry/exit path
+  self:migrate()
   -- No saved choice means "use whatever theme REAPER is using", and keep up when it changes.
   -- ('theme_choice', not the 'theme' key of 0.3 and earlier, which was saved without the user choosing.)
   local saved=self:get('theme_choice');local err
@@ -159,7 +175,7 @@ function M:start()
   local w=clamp(tonumber(self:get('width')) or 170,128,800)
   local h=clamp(tonumber(self:get('height')) or 700,430,1800)
   local d=math.floor(tonumber(self:get('dock')) or 0)
-  self.g.init('Reaper Inspector',w,h,d)
+  self.g.init('Just the Strip',w,h,d)
   local saved_fmt=self:get('item_time_fmt')
   self.view=View.new(self.r,self.g,Model.new(self.r),self.theme,{
     load_theme=function() self:choose_theme() end,menu=function() self:menu() end,status=err or '',
@@ -197,7 +213,7 @@ function M:run()
     local ok,again=xpcall(function() return self:frame() end,debug.traceback)
     if not ok then
       self:put('error',again);self:stop('error')
-      if self.r.ShowConsoleMsg then self.r.ShowConsoleMsg('Reaper Inspector: '..again..'\n') end
+      if self.r.ShowConsoleMsg then self.r.ShowConsoleMsg('Just the Strip: '..again..'\n') end
     elseif again then self.r.defer(tick) end
   end
   local ok,started=xpcall(function() return self:start() end,debug.traceback)

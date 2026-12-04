@@ -1,4 +1,4 @@
-# Reaper Inspector
+# Just the Strip
 
 <!-- parallel-work v1 -->
 ## Parallel work

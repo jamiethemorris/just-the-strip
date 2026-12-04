@@ -170,7 +170,7 @@ function M:edit(token,label,fn)
   local r=self.r
   r.Undo_BeginBlock2(token.project)
   local ok,result=pcall(fn)
-  r.Undo_EndBlock2(token.project,'Inspector: '..label,-1)
+  r.Undo_EndBlock2(token.project,'Just the Strip: '..label,-1)
   if not ok then return false,result end
   if result~=false then r.TrackList_AdjustWindows(false);r.UpdateArrange() end
   return result~=false

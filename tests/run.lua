@@ -123,26 +123,73 @@ end)
 test('application startup/receipt/duplicate/stop never edits projects or selects tracks', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   local App=dofile('inspector/app.lua');local app=App.new(h,g)
-  eq(#h.writes,0);assert(app:start());assert(g.initialized);eq(#h.writes,0);eq(#h.undos,0)
-  app:frame();eq(h.ext['ReaperInspector/frame_count'],'1');eq(h.ext['ReaperInspector/current_track_guid'],'{A}')
-  assert(tonumber(h.ext['ReaperInspector/assets_loaded'])>6)
+  eq(#h.writes,0);assert(app:start());assert(g.initialized);eq(g.title,'Just the Strip');eq(#h.writes,0);eq(#h.undos,0)
+  app:frame();eq(h.ext['JustTheStrip/frame_count'],'1');eq(h.ext['JustTheStrip/current_track_guid'],'{A}')
+  assert(tonumber(h.ext['JustTheStrip/assets_loaded'])>6)
   local otherg=fake.gfx();local other=App.new(h,otherg);assert(not other:start());assert(not otherg.initialized)
-  assert(not app:frame());eq(h.ext['ReaperInspector/status'],'stopped');eq(h.ext['ReaperInspector/owner'],nil)
+  assert(not app:frame());eq(h.ext['JustTheStrip/status'],'stopped');eq(h.ext['JustTheStrip/owner'],nil)
   app:stop();eq(#h.writes,0)
   -- Escape closes only when the menu option is on (off by default); the choice is remembered.
   local restarted=App.new(h,g);assert(restarted:start());g.key=27;assert(restarted:frame(),'Escape is ignored by default');eq(#h.writes,0)
-  g.key=0;g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|Escape closes inspector|Close inspector',1,true))
-  g.menu=11;restarted:menu();eq(h.ext['ReaperInspector/escape_closes'],'1')
-  g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|!Escape closes inspector|Close inspector',1,true))
+  g.key=0;g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|Escape closes Just the Strip|Close Just the Strip',1,true))
+  g.menu=11;restarted:menu();eq(h.ext['JustTheStrip/escape_closes'],'1')
+  g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|!Escape closes Just the Strip|Close Just the Strip',1,true))
   g.key=27;assert(not restarted:frame());assert(restarted.closed)
   local kept=App.new(h,g);g.key=0;assert(kept:start());assert(kept:frame());g.key=27;assert(not kept:frame(),'remembered across restarts')
-  local off=App.new(h,g);g.key=0;assert(off:start());g.menu=11;off:menu();eq(h.ext['ReaperInspector/escape_closes'],'0');g.key=27;assert(off:frame());g.key=0;off:stop();eq(#h.writes,0)
+  local off=App.new(h,g);g.key=0;assert(off:start());g.menu=11;off:menu();eq(h.ext['JustTheStrip/escape_closes'],'0');g.key=27;assert(off:frame());g.key=0;off:stop();eq(#h.writes,0)
+end)
+
+test('settings saved under the pre-rename ReaperInspector section are carried over once and never revived', function()
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx();without_stock(h)
+  local App=dofile('inspector/app.lua');eq(App.SECTION,'JustTheStrip');eq(App.LEGACY_SECTION,'ReaperInspector')
+  local zip='tests/fixtures/Zipped theme.ReaperThemeZip';h.theme_file=zip
+  local legacy={theme_choice=REAPERTIPS,dock='0',width='300',height='900',output_strip='0',show_item_props='0',
+    hide_item_props_empty='1',item_sec_item='1',item_sec_take='1',item_sec_pitch='1',item_sec_source='1',
+    item_time_fmt='beats',smart_freeze='1',tk_fx_browser='mini',escape_closes='1'}
+  for k,v in pairs(legacy) do h.ext['ReaperInspector/'..k]=v end
+  -- Not settings: 0.3's 'theme' key and runtime receipts/registry stay behind.
+  local runtime={theme='/old/0.3/value.ReaperTheme',owner='stale-owner',stop='stale-owner',status='error',frame_count='999',
+    error='old error',current_track_guid='{OLD}'}
+  for k,v in pairs(runtime) do h.ext['ReaperInspector/'..k]=v end
+  h.ext['JustTheStrip/height']='640'                                -- already saved under the new name: kept
+  local app=App.new(h,g);assert(app:start())
+  eq(h.ext['JustTheStrip/migrated_from_reaper_inspector'],'1')
+  for k,v in pairs(legacy) do eq(h.ext['JustTheStrip/'..k],k=='height' and '640' or v) end
+  eq(h.ext['JustTheStrip/theme'],nil);eq(h.ext['JustTheStrip/error'],'');eq(h.ext['JustTheStrip/stop'],'')
+  eq(h.ext['JustTheStrip/owner'],app.owner);eq(h.ext['JustTheStrip/status'],'running');eq(h.ext['JustTheStrip/frame_count'],'0')
+  eq(h.ext['JustTheStrip/current_track_guid'],'')
+  for k,v in pairs(legacy) do eq(h.ext['ReaperInspector/'..k],v) end -- the old section is only read
+  eq(h.ext['ReaperInspector/owner'],'stale-owner')
+  -- The carried-over values are the ones in use.
+  eq(app.following,false);eq(app.theme_path,REAPERTIPS);eq(g.w,600);eq(g.h,1280)
+  eq(app.view.options.output_strip,false);eq(app.view.options.show_item_props,false);eq(app.view.options.hide_item_props_empty,true)
+  eq(app.view.options.smart_freeze,true);eq(app.view.model.tk_fx_browser,'mini');eq(app.escape_closes,true)
+  -- Clearing a carried-over choice under the new name stays cleared across restarts.
+  g.menu=6;app:menu();eq(app.following,true);eq(h.ext['JustTheStrip/theme_choice'],'')
+  g.menu=10;app:menu();eq(app.view.model.tk_fx_browser,nil);eq(h.ext['JustTheStrip/tk_fx_browser'],'')
+  g.menu=11;app:menu();eq(h.ext['JustTheStrip/escape_closes'],'0')
+  app:stop()
+  for _=1,2 do
+    local again=App.new(h,g);assert(again:start())
+    eq(again.following,true);eq(again.theme_path,zip);eq(h.ext['JustTheStrip/theme_choice'],'')
+    eq(again.view.model.tk_fx_browser,nil);eq(again.escape_closes,false)
+    eq(h.ext['ReaperInspector/theme_choice'],REAPERTIPS)
+    again:stop()
+  end
+  -- Without any old settings the marker is still written once, and nothing else is invented.
+  local fresh=fake.host();without_stock(fresh);local fg=fake.gfx()
+  local first=App.new(fresh,fg);assert(first:start())
+  eq(fresh.ext['JustTheStrip/migrated_from_reaper_inspector'],'1');eq(fresh.ext['JustTheStrip/theme_choice'],nil);eq(first.following,true)
+  first:stop()
+  fresh.ext['ReaperInspector/theme_choice']=REAPERTIPS            -- appearing later (e.g. an old copy run again) is not picked up
+  local later=App.new(fresh,fg);assert(later:start());eq(later.following,true);eq(fresh.ext['JustTheStrip/theme_choice'],nil);later:stop()
+  eq(#h.writes,0);eq(#h.undos,0);eq(#fresh.writes,0)
 end)
 
 test('entrypoint is relative-path safe and schedules without project mutation', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   _G.reaper,_G.gfx=h,g
-  dofile('Reaper Inspector.lua')
+  dofile('Just the Strip.lua')
   assert(g.initialized);eq(#h.writes,0);eq(#h.undos,0);assert(#h.frames>=1)
   h.exit();_G.reaper=nil;_G.gfx=nil
 end)
@@ -355,7 +402,7 @@ test('output strip toggle lives in the Inspector menu and is remembered', functi
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   local app=dofile('inspector/app.lua').new(h,g);assert(app:start())
   eq(app.view.options.output_strip,true)
-  g.menu=2;app:menu();eq(app.view.options.output_strip,false);eq(h.ext['ReaperInspector/output_strip'],'0')
+  g.menu=2;app:menu();eq(app.view.options.output_strip,false);eq(h.ext['JustTheStrip/output_strip'],'0')
   assert(g.menus[#g.menus]:find('!Show output strip',1,true))
   app:stop();local again=dofile('inspector/app.lua').new(h,g);assert(again:start());eq(again.view.options.output_strip,false)
   again:menu();eq(again.view.options.output_strip,true);again:stop();eq(#h.writes,0)
@@ -470,13 +517,13 @@ test('the Inspector follows the theme REAPER is using until one is chosen by han
   h.theme_file='/nonexistent/Missing.ReaperTheme'
   for _=1,31 do app:frame() end;assert(app.view.options.status~='','an unreadable theme reports an error')
   eq(app.theme_path,zip)                                          -- and keeps the last good one
-  assert(app:load_path(REAPERTIPS));eq(app.following,false);eq(h.ext['ReaperInspector/theme_choice'],REAPERTIPS)
+  assert(app:load_path(REAPERTIPS));eq(app.following,false);eq(h.ext['JustTheStrip/theme_choice'],REAPERTIPS)
   h.theme_file=zip;for _=1,31 do app:frame() end;eq(app.theme_path,REAPERTIPS)   -- a hand-picked theme stays
   app:stop();app=App.new(h,g);assert(app:start());eq(app.following,false);eq(app.theme_path,REAPERTIPS)
-  g.menu=6;app:menu();eq(app.following,true);eq(app.theme_path,zip);eq(h.ext['ReaperInspector/theme_choice'],'')
+  g.menu=6;app:menu();eq(app.following,true);eq(app.theme_path,zip);eq(h.ext['JustTheStrip/theme_choice'],'')
   assert(g.menus[#g.menus]:find("Follow REAPER's theme",1,true))
   app:stop()
-  h.ext['ReaperInspector/theme']='/old/0.3/value.ReaperTheme'     -- the pre-0.4 key is ignored
+  h.ext['JustTheStrip/theme']='/old/0.3/value.ReaperTheme'     -- the pre-0.4 key is ignored
   h.theme_file=REAPERTIPS;app=App.new(h,g);assert(app:start());eq(app.following,true);eq(app.theme_path,REAPERTIPS);app:stop()
   eq(#h.writes,0)
 end)
@@ -537,10 +584,10 @@ test('the borrowed Default 7 keeps the follow check, the remembered choice and t
   h.theme_file=zip;for _=1,31 do app:frame() end;eq(app.theme.layout,'generic')
   app:menu();eq(app.view.options.full_theme_artwork,false);eq(app.theme.borrowed,true);eq(app.theme.live,nil);for _=1,31 do app:frame() end;eq(app.theme.live,nil)
   -- a hand-loaded theme is remembered as that file, not as the stock theme
-  assert(app:load_path(zip));eq(app.following,false);eq(h.ext['ReaperInspector/theme_choice'],zip);eq(app.theme.borrowed,true)
+  assert(app:load_path(zip));eq(app.following,false);eq(h.ext['JustTheStrip/theme_choice'],zip);eq(app.theme.borrowed,true)
   h.theme_file=REAPERTIPS;for _=1,31 do app:frame() end;eq(app.theme_path,zip)
   -- a hand-picked path that cannot be read is reported and changes nothing
-  local ok,lerr=app:load_path(missing);eq(ok,false);assert(lerr and lerr~='');eq(app.theme_path,zip);eq(h.ext['ReaperInspector/theme_choice'],zip);assert(app.view.options.status~='')
+  local ok,lerr=app:load_path(missing);eq(ok,false);assert(lerr and lerr~='');eq(app.theme_path,zip);eq(h.ext['JustTheStrip/theme_choice'],zip);assert(app.view.options.status~='')
   app:stop();app=App.new(h,g);assert(app:start());eq(app.following,false);eq(app.theme_path,zip);eq(app.theme.borrowed_for,zip);eq(app.theme.live,nil)
   app:stop();eq(#h.writes,0)
 end)
@@ -636,7 +683,7 @@ test('cache folder names are plain ASCII whatever the archive is called, and a f
     assert(not t.dir:sub(#env.cache+1):find('[^A-Za-z0-9 _%-/]'),t.dir)
     assert(Theme.asset(t,'mcp_stored',2),'image cached');eq(t.error,nil)
     -- a cache that cannot be written says so instead of quietly losing the artwork
-    local stuck=assert(Theme.resolve(zip,{cache='/nonexistent/reaper-inspector',mkdir=function() end}))
+    local stuck=assert(Theme.resolve(zip,{cache='/nonexistent/just-the-strip',mkdir=function() end}))
     eq(Theme.asset(stuck,'mcp_stored',2),nil);assert(stuck.error and stuck.error:find('cache'))
   end)
   os.setlocale(previous,'ctype');assert(ok,err)
@@ -2191,7 +2238,7 @@ test('theme paths are literal data including spaces/apostrophes and invalid load
   local app=dofile('inspector/app.lua').new(h,g);assert(app:start());local before=app.theme
   assert(not app:load_path('/not/a/theme'));eq(app.theme,before)
   g.menu=2;h.GetUserInputs=function() return true,"tests/fixtures/theme's [safe] assets" end
-  app:choose_theme();eq(app.theme.dir,theme.dir);eq(h.ext['ReaperInspector/theme_choice'],theme.dir)
+  app:choose_theme();eq(app.theme.dir,theme.dir);eq(h.ext['JustTheStrip/theme_choice'],theme.dir)
   g.menu=1;app:menu();eq(g.dockstate&1,1);app:menu();eq(g.dockstate&1,0)
   eq(#h.writes,0);app:stop()
 end)
@@ -2997,14 +3044,14 @@ test('Freeze: Smart-freeze choice is remembered in ExtState, shown in the Inspec
   h.GetOS=function() return 'macOS-arm64' end
   local App=dofile('inspector/app.lua');ftc_host(h);h.theme_file=REAPERTIPS
   local app=App.new(h,g);assert(app:start())
-  eq(app.view.options.smart_freeze,false);eq(h.ext['ReaperInspector/smart_freeze'],nil)
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|#Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Escape closes inspector|Close inspector',1,true),'unchecked entry in the Inspector menu')
-  g.menu=8;app:menu();eq(app.view.options.smart_freeze,true);eq(h.ext['ReaperInspector/smart_freeze'],'1')
+  eq(app.view.options.smart_freeze,false);eq(h.ext['JustTheStrip/smart_freeze'],nil)
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|#Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Escape closes Just the Strip|Close Just the Strip',1,true),'unchecked entry in the Inspector menu')
+  g.menu=8;app:menu();eq(app.view.options.smart_freeze,true);eq(h.ext['JustTheStrip/smart_freeze'],'1')
   g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Use FTC Smart-freeze|#Add FX',1,true),'checked entry')
-  g.menu=12;app:menu();assert(app.closed,'Close inspector is entry 12')
+  g.menu=12;app:menu();assert(app.closed,'Close Just the Strip is entry 12')
   -- restart: loaded from ExtState; the button's own menu toggles it back through the app's callback
   local again=App.new(h,g);assert(again:start());eq(again.view.options.smart_freeze,true)
-  again.view.options.set_smart_freeze(false);eq(again.view.options.smart_freeze,false);eq(h.ext['ReaperInspector/smart_freeze'],'0')
+  again.view.options.set_smart_freeze(false);eq(again.view.options.smart_freeze,false);eq(h.ext['JustTheStrip/smart_freeze'],'0')
   again:stop();local third=App.new(h,g);assert(third:start());eq(third.view.options.smart_freeze,false)
   -- through the real hit: right-click the button, tick the checkbox
   third:frame();g.ext_retina=2;g.w=2*240;g.h=2*900;third:frame()
@@ -3012,7 +3059,7 @@ test('Freeze: Smart-freeze choice is remembered in ExtState, shown in the Inspec
   g.menu=0;g.mouse_cap=2;third:frame();g.mouse_cap=0;third:frame()
   local n=0;for part in (g.menus[#g.menus]..'|'):gmatch('([^|]*)|') do if part~='' and part:sub(1,1)~='>' then n=n+1 end end
   g.menu=n;g.mouse_cap=2;third:frame();g.mouse_cap=0;third:frame()
-  eq(third.view.options.smart_freeze,true);eq(h.ext['ReaperInspector/smart_freeze'],'1')
+  eq(third.view.options.smart_freeze,true);eq(h.ext['JustTheStrip/smart_freeze'],'1')
   third:stop();eq(#h.writes,0);eq(h.selected,h.a)
 end)
 
@@ -3066,12 +3113,12 @@ test('TK FX Browser: the two Inspector menu entries are one remembered choice, g
   h.GetOS=function() return 'macOS-arm64' end
   local App=dofile('inspector/app.lua');tk_host(h,true,false);h.theme_file=REAPERTIPS
   local app=App.new(h,g);assert(app:start());eq(app.view.model.tk_fx_browser,nil)
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Escape closes inspector|Close inspector',1,true))
-  g.menu=9;app:menu();eq(app.view.model.tk_fx_browser,'main');eq(h.ext['ReaperInspector/tk_fx_browser'],'main')
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Escape closes Just the Strip|Close Just the Strip',1,true))
+  g.menu=9;app:menu();eq(app.view.model.tk_fx_browser,'main');eq(h.ext['JustTheStrip/tk_fx_browser'],'main')
   tk_host(h,true,true);g.menu=10;app:menu();eq(app.view.model.tk_fx_browser,'mini')
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|!Add FX with TK FX Browser Mini|Escape closes inspector|Close inspector',1,true))
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|!Add FX with TK FX Browser Mini|Escape closes Just the Strip|Close Just the Strip',1,true))
   app:stop();local again=App.new(h,g);assert(again:start());eq(again.view.model.tk_fx_browser,'mini')
-  g.menu=10;again:menu();eq(again.view.model.tk_fx_browser,nil);eq(h.ext['ReaperInspector/tk_fx_browser'],'')
+  g.menu=10;again:menu();eq(again.view.model.tk_fx_browser,nil);eq(h.ext['JustTheStrip/tk_fx_browser'],'')
   g.menu=12;again:menu();assert(again.closed)
 end)
 
@@ -3108,7 +3155,7 @@ test('FX drag: reorder up and down within a rack, no-op drops write nothing, not
   R.press('fx3');R.mouse(x,R.slot(box,0),1);R.mouse(x,R.slot(box,0),1)
   eq(R.state(),w);assert(v.drag and v.drag.moved)                         -- mid-drag: the project is untouched
   R.release();local c=h.writes[#h.writes];eq(c[1],'fxcopy');eq(c[2],h.a);eq(c[3],2);eq(c[4],h.a);eq(c[5],0);eq(c[6],true)
-  eq(#h.writes,w+1);eq(#h.undos,u+1);eq(h.undos[#h.undos],'Inspector: move FX');eq(h.open,0);eq(v.drag,nil)
+  eq(#h.writes,w+1);eq(#h.undos,u+1);eq(h.undos[#h.undos],'Just the Strip: move FX');eq(h.open,0);eq(v.drag,nil)
   assert(not h.commands);for _,wr in ipairs(h.writes) do assert(wr[1]~='fx','a drag never floats the plug-in') end
   -- down: fx1 (index 0) to the bottom boundary of the three plug-ins lands after them: insertion 3 -> index 2
   w,u=R.state();R.press('fx1');R.mouse(x,R.slot(box,3),1);R.release()
@@ -3138,11 +3185,11 @@ test('FX drag: onto the output strip moves, Cmd copies, with insertion line and 
   assert(ln[2]>=(v.out.ox)*2,'the line sits in the output strip');assert(R.text('Move: One'))
   eq(R.state(),w)
   R.release();local c=h.writes[#h.writes];eq(c[1],'fxcopy');eq(c[2],h.a);eq(c[3],0);eq(c[4],h.master);eq(c[5],1);eq(c[6],true)
-  eq(h.undos[#h.undos],'Inspector: move FX');eq(#h.undos,u+1);eq(h.open,0)
+  eq(h.undos[#h.undos],'Just the Strip: move FX');eq(#h.undos,u+1);eq(h.open,0)
   -- Cmd held: copy to the end of the master rack, labelled so
   R.press('fx2',4);g.calls={};R.mouse(ox,R.slot(ob,ob.rows-1),1|4)
   assert(R.text('+ Copy: Two'));assert(R.drew('rect',90,185,255))
-  R.release();c=h.writes[#h.writes];eq(c[3],1);eq(c[4],h.master);eq(c[5],3);eq(c[6],false);eq(h.undos[#h.undos],'Inspector: copy FX')
+  R.release();c=h.writes[#h.writes];eq(c[3],1);eq(c[4],h.master);eq(c[5],3);eq(c[6],false);eq(h.undos[#h.undos],'Just the Strip: copy FX')
   -- and back from the output strip into the inspected rack
   R.press('out:fx3');R.mouse(x,R.slot(v.fx_box,0),1);R.release()
   c=h.writes[#h.writes];eq(c[2],h.master);eq(c[3],2);eq(c[4],h.a);eq(c[5],0);eq(c[6],true)
@@ -3219,7 +3266,7 @@ test('send drag: vertical drag sets the level (up louder), Shift is fine, bounde
   assert(math.abs(c[4]-map.to_gain(pos))<1e-9,'30 pt up');assert(c[4]>.5)
   R.mouse(x,y-30,1);R.release()
   eq(v.choice['{A}'],nil);eq(v.shown_send,nil);eq(v.out_snapshot.track,h.master);assert(not h.commands) -- the drag is not a click
-  eq(#h.undos,u+#h.writes-w);eq(h.open,0);eq(h.undos[#h.undos],'Inspector: send volume')
+  eq(#h.undos,u+#h.writes-w);eq(h.open,0);eq(h.undos[#h.undos],'Just the Strip: send volume')
   -- down: the same distance back
   R.press('send2');R.mouse(x,y+30,1);R.release();assert(math.abs(R.vol.send-map.to_gain(pos-.25))<1e-9)
   -- Shift: a tenth of the travel
@@ -3257,7 +3304,7 @@ test('send drag: MIDI sends never drag, stale targets cancel, and the model refu
   assert(m:send_volume(s,send,99));assert(math.abs(R.vol.send-10^(12/20))<1e-12);eq(h.writes[#h.writes][5],0)
   w,u=R.state();assert(m:send_volume(s,send,99));eq(R.state(),w)                                        -- no-op write skipped
   assert(m:send_volume(s,send,-3));eq(R.vol.send,0);assert(m:send_volume(s,hw,.7));eq(R.vol.hw,.7);eq(h.writes[#h.writes][5],1)
-  eq(h.open,0);eq(h.undos[#h.undos],'Inspector: send volume')
+  eq(h.open,0);eq(h.undos[#h.undos],'Just the Strip: send volume')
   -- the track send now points elsewhere (stale), another track is selected, or the project changed
   h.send.dest={};w=#h.writes;assert(not m:send_volume(s,send,.3));eq(#h.writes,w);h.send.dest=h.b
   local ok=m:send_volume(s,send,.3);assert(ok)
@@ -3333,7 +3380,7 @@ test('replace FX: opens Add FX, swaps the newly added plug-in into the old slot,
   h.undos={};v:frame()
   eq(v.model.pending_replace,nil)
   eq(#h.fx,3);eq(h.fx[1].guid,'{FX1}');eq(h.fx[2].guid,'{NEW}');eq(h.fx[3].guid,'{FX3}')
-  eq(#h.undos,1);eq(h.undos[1],'Inspector: replace FX')
+  eq(#h.undos,1);eq(h.undos[1],'Just the Strip: replace FX')
   -- Browser closes without adding an FX: pending replace cancels cleanly so later additions don't delete anything
   browser=0;g.menu=2;rclick('fx1');assert(v.model.pending_replace);v:frame()
   browser=0;v:frame();eq(v.model.pending_replace,nil)
@@ -3720,12 +3767,12 @@ test('Item Properties panel: top full-width layout, hide-when-empty default, dis
   assert(not app.view.hits['item:hdr:item'], 'headers disabled when no item is selected')
 
   -- Check "Hide item properties when nothing selected" (menu entry 4): hides panel when empty
-  g.menu = 4; app:menu(); eq(h.ext['ReaperInspector/hide_item_props_empty'], '1')
+  g.menu = 4; app:menu(); eq(h.ext['JustTheStrip/hide_item_props_empty'], '1')
   app:frame()
   eq(app.view.top_h, 0)
 
   -- Uncheck it again so closed headers remain visible when empty
-  g.menu = 4; app:menu(); eq(h.ext['ReaperInspector/hide_item_props_empty'], '0')
+  g.menu = 4; app:menu(); eq(h.ext['JustTheStrip/hide_item_props_empty'], '0')
 
   -- Select an item: sections start closed until opened; click Item properties header to open it
   h.selected_items = { it1 }
@@ -3766,7 +3813,7 @@ test('Item Properties panel: top full-width layout, hide-when-empty default, dis
   g.mouse_x = (take_hdr.x + 20) * app.view.scale
   g.mouse_y = (take_hdr.y + take_hdr.h / 2) * app.view.scale
   g.mouse_cap = 1; app:frame(); g.mouse_cap = 0; app:frame()
-  eq(h.ext['ReaperInspector/item_sec_take'], '1')
+  eq(h.ext['JustTheStrip/item_sec_take'], '1')
   assert(app.view.hits['item:take_vol_sl'], 'Take properties volume slider visible when expanded')
 
   -- Clicking visual fade-in box opens the graphical 7-shape dropdown + Low pass fade

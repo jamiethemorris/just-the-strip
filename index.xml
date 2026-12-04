@@ -1,82 +1,82 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="Reaper Inspector">
+<index version="1" name="Just the Strip">
   <category name="Inspector">
-    <reapack name="Reaper Inspector.lua" type="script" desc="Reaper Inspector: dockable selected-track strip matching the Reapertips mixer">
+    <reapack name="Just the Strip.lua" type="script" desc="Just the Strip: theme-native track inspector for REAPER">
       <metadata>
-        <link rel="website">https://github.com/jamiethemorris/reaper-inspector</link>
+        <link rel="website">https://github.com/jamiethemorris/just-the-strip</link>
       </metadata>
       <version name="0.3.0" author="jamiethemorris" time="2026-11-18T00:00:00Z">
         <changelog><![CDATA[First public release: selected-track strip, FX and send racks with menus, output strip, track rename.]]></changelog>
-        <source main="main">https://github.com/jamiethemorris/reaper-inspector/raw/v0.3.0/Reaper%20Inspector.lua</source>
-        <source file="inspector/app.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.3.0/inspector/app.lua</source>
-        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.3.0/inspector/bitmaps.lua</source>
-        <source file="inspector/model.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.3.0/inspector/model.lua</source>
-        <source file="inspector/theme.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.3.0/inspector/theme.lua</source>
-        <source file="inspector/view.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.3.0/inspector/view.lua</source>
+        <source main="main">https://github.com/jamiethemorris/just-the-strip/raw/v0.3.0/Reaper%20Inspector.lua</source>
+        <source file="inspector/app.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.3.0/inspector/app.lua</source>
+        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.3.0/inspector/bitmaps.lua</source>
+        <source file="inspector/model.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.3.0/inspector/model.lua</source>
+        <source file="inspector/theme.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.3.0/inspector/theme.lua</source>
+        <source file="inspector/view.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.3.0/inspector/view.lua</source>
       </version>
       <version name="0.4.0" author="jamiethemorris" time="2026-11-18T02:00:00Z">
         <changelog><![CDATA[Follows the theme REAPER is using; reads .ReaperThemeZip archives; plain fallback strip for themes without a hand-made layout.]]></changelog>
-        <source main="main">https://github.com/jamiethemorris/reaper-inspector/raw/v0.4.0/Reaper%20Inspector.lua</source>
-        <source file="inspector/app.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.4.0/inspector/app.lua</source>
-        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.4.0/inspector/bitmaps.lua</source>
-        <source file="inspector/model.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.4.0/inspector/model.lua</source>
-        <source file="inspector/theme.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.4.0/inspector/theme.lua</source>
-        <source file="inspector/unzip.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.4.0/inspector/unzip.lua</source>
-        <source file="inspector/view.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.4.0/inspector/view.lua</source>
+        <source main="main">https://github.com/jamiethemorris/just-the-strip/raw/v0.4.0/Reaper%20Inspector.lua</source>
+        <source file="inspector/app.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.4.0/inspector/app.lua</source>
+        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.4.0/inspector/bitmaps.lua</source>
+        <source file="inspector/model.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.4.0/inspector/model.lua</source>
+        <source file="inspector/theme.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.4.0/inspector/theme.lua</source>
+        <source file="inspector/unzip.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.4.0/inspector/unzip.lua</source>
+        <source file="inspector/view.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.4.0/inspector/view.lua</source>
       </version>
       <version name="0.4.1" author="jamiethemorris" time="2026-11-18T03:00:00Z">
         <changelog><![CDATA[Fix: theme archives with non-ASCII characters in their file name (e.g. the Reapertips colour variants) lost all artwork.]]></changelog>
-        <source main="main">https://github.com/jamiethemorris/reaper-inspector/raw/v0.4.1/Reaper%20Inspector.lua</source>
-        <source file="inspector/app.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.4.1/inspector/app.lua</source>
-        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.4.1/inspector/bitmaps.lua</source>
-        <source file="inspector/model.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.4.1/inspector/model.lua</source>
-        <source file="inspector/theme.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.4.1/inspector/theme.lua</source>
-        <source file="inspector/unzip.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.4.1/inspector/unzip.lua</source>
-        <source file="inspector/view.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.4.1/inspector/view.lua</source>
+        <source main="main">https://github.com/jamiethemorris/just-the-strip/raw/v0.4.1/Reaper%20Inspector.lua</source>
+        <source file="inspector/app.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.4.1/inspector/app.lua</source>
+        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.4.1/inspector/bitmaps.lua</source>
+        <source file="inspector/model.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.4.1/inspector/model.lua</source>
+        <source file="inspector/theme.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.4.1/inspector/theme.lua</source>
+        <source file="inspector/unzip.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.4.1/inspector/unzip.lua</source>
+        <source file="inspector/view.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.4.1/inspector/view.lua</source>
       </version>
       <version name="0.5.0" author="jamiethemorris" time="2026-11-18T04:00:00Z">
         <changelog><![CDATA[Reapertips v1.95 (current stock theme and colour variants) gets its own matching layout; v1.90 keeps the first one.]]></changelog>
-        <source main="main">https://github.com/jamiethemorris/reaper-inspector/raw/v0.5.0/Reaper%20Inspector.lua</source>
-        <source file="inspector/app.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.5.0/inspector/app.lua</source>
-        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.5.0/inspector/bitmaps.lua</source>
-        <source file="inspector/model.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.5.0/inspector/model.lua</source>
-        <source file="inspector/theme.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.5.0/inspector/theme.lua</source>
-        <source file="inspector/unzip.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.5.0/inspector/unzip.lua</source>
-        <source file="inspector/view.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.5.0/inspector/view.lua</source>
+        <source main="main">https://github.com/jamiethemorris/just-the-strip/raw/v0.5.0/Reaper%20Inspector.lua</source>
+        <source file="inspector/app.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.5.0/inspector/app.lua</source>
+        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.5.0/inspector/bitmaps.lua</source>
+        <source file="inspector/model.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.5.0/inspector/model.lua</source>
+        <source file="inspector/theme.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.5.0/inspector/theme.lua</source>
+        <source file="inspector/unzip.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.5.0/inspector/unzip.lua</source>
+        <source file="inspector/view.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.5.0/inspector/view.lua</source>
       </version>
       <version name="0.6.0" author="jamiethemorris" time="2026-11-18T05:00:00Z">
         <changelog><![CDATA[Matching layout for REAPER's Default 7 theme, following Theme Adjuster values live.]]></changelog>
-        <source main="main">https://github.com/jamiethemorris/reaper-inspector/raw/v0.6.0/Reaper%20Inspector.lua</source>
-        <source file="inspector/app.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.6.0/inspector/app.lua</source>
-        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.6.0/inspector/bitmaps.lua</source>
-        <source file="inspector/model.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.6.0/inspector/model.lua</source>
-        <source file="inspector/theme.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.6.0/inspector/theme.lua</source>
-        <source file="inspector/unzip.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.6.0/inspector/unzip.lua</source>
-        <source file="inspector/view.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.6.0/inspector/view.lua</source>
+        <source main="main">https://github.com/jamiethemorris/just-the-strip/raw/v0.6.0/Reaper%20Inspector.lua</source>
+        <source file="inspector/app.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.6.0/inspector/app.lua</source>
+        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.6.0/inspector/bitmaps.lua</source>
+        <source file="inspector/model.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.6.0/inspector/model.lua</source>
+        <source file="inspector/theme.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.6.0/inspector/theme.lua</source>
+        <source file="inspector/unzip.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.6.0/inspector/unzip.lua</source>
+        <source file="inspector/view.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.6.0/inspector/view.lua</source>
       </version>
       <version name="0.7.0" author="jamiethemorris" time="2026-11-22T21:18:00Z">
         <changelog><![CDATA[Hand-made layouts for Default 6 (and derivatives such as Neptune VI and PhaseLab), Default 3.0 & 4.0, 80gray, theFRXST, Mydaw, CSIX (BASIC, AE-Narrow, SX), Flat Madness, iconEX, nvk_THEME, Horizon, WT Imperial V5, WT Imperial & Imperial LCS-mod, ReaTools Ultimate, paRt, Realogix, and Echolot (FeedTheCat mod). Unrecognised or unreadable themes now borrow REAPER's installed stock Default 7 strip (with an experimental menu option to try the theme's own artwork). Added stereo pan/width and dual-pan controls, inserts-only master rack with per-channel peak and loudness readouts, steady input labels, and -inf meter floor.]]></changelog>
-        <source main="main">https://github.com/jamiethemorris/reaper-inspector/raw/v0.7.0/Reaper%20Inspector.lua</source>
-        <source file="inspector/app.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.7.0/inspector/app.lua</source>
-        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.7.0/inspector/bitmaps.lua</source>
-        <source file="inspector/model.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.7.0/inspector/model.lua</source>
-        <source file="inspector/theme.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.7.0/inspector/theme.lua</source>
-        <source file="inspector/unzip.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.7.0/inspector/unzip.lua</source>
-        <source file="inspector/view.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.7.0/inspector/view.lua</source>
+        <source main="main">https://github.com/jamiethemorris/just-the-strip/raw/v0.7.0/Reaper%20Inspector.lua</source>
+        <source file="inspector/app.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.7.0/inspector/app.lua</source>
+        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.7.0/inspector/bitmaps.lua</source>
+        <source file="inspector/model.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.7.0/inspector/model.lua</source>
+        <source file="inspector/theme.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.7.0/inspector/theme.lua</source>
+        <source file="inspector/unzip.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.7.0/inspector/unzip.lua</source>
+        <source file="inspector/view.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.7.0/inspector/view.lua</source>
       </version>
       <version name="0.8.0" author="jamiethemorris" time="2026-11-23T05:00:00Z">
         <changelog><![CDATA[Added a theme-matched Freeze button (with snowflake icon and icy-blue frozen state) on the inspected track: left-click freezes to stereo (or FeedTheCat's Smart-freeze when enabled and installed) and unfreezes when frozen; right-click offers stereo, mono, multichannel, FTC Smart-freeze + settings, unfreeze, and a remembered Smart-freeze default checkbox. Cosmetic fixes: send knobs on Default 4.0, Horizon, WT Imperial V5, and WT Imperial; Horizon & paRt mute/unsolo meter icons; WT Imperial V5 send-row alignment; Imperial LCS-mod master logo; ReaTools master accent bands; centered Master/Parent send label.]]></changelog>
-        <source main="main">https://github.com/jamiethemorris/reaper-inspector/raw/v0.8.0/Reaper%20Inspector.lua</source>
-        <source file="inspector/app.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.8.0/inspector/app.lua</source>
-        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.8.0/inspector/bitmaps.lua</source>
-        <source file="inspector/model.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.8.0/inspector/model.lua</source>
-        <source file="inspector/theme.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.8.0/inspector/theme.lua</source>
-        <source file="inspector/unzip.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.8.0/inspector/unzip.lua</source>
-        <source file="inspector/view.lua">https://github.com/jamiethemorris/reaper-inspector/raw/v0.8.0/inspector/view.lua</source>
+        <source main="main">https://github.com/jamiethemorris/just-the-strip/raw/v0.8.0/Reaper%20Inspector.lua</source>
+        <source file="inspector/app.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.8.0/inspector/app.lua</source>
+        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.8.0/inspector/bitmaps.lua</source>
+        <source file="inspector/model.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.8.0/inspector/model.lua</source>
+        <source file="inspector/theme.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.8.0/inspector/theme.lua</source>
+        <source file="inspector/unzip.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.8.0/inspector/unzip.lua</source>
+        <source file="inspector/view.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.8.0/inspector/view.lua</source>
       </version>
     </reapack>
   </category>
   <metadata>
-    <link rel="website">https://github.com/jamiethemorris/reaper-inspector</link>
+    <link rel="website">https://github.com/jamiethemorris/just-the-strip</link>
   </metadata>
 </index>
