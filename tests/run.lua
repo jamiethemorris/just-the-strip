@@ -3775,6 +3775,7 @@ test('Item Properties panel: top full-width layout, hide-when-empty default, dis
   g.mouse_y = (fb.y + fb.h / 2) * app.view.scale
   g.mouse_cap = 1; app:frame(); g.mouse_cap = 0; app:frame()
   assert(app.view.item_panel.fade_popup, 'graphical fade popup opened')
+  assert(math.abs(app.view.item_panel.fade_popup.y - (fb.y + fb.h)) <= 2, 'fade popup anchors directly below clicked fade box')
   local opt2 = assert(app.view.hits['item:fade_opt_2'], 'graphical shape option 2 rendered')
   assert(app.view.hits['item:fade_lpf'], 'Low pass fade option rendered')
   g.mouse_x = (opt2.x + opt2.w / 2) * app.view.scale

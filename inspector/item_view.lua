@@ -777,8 +777,9 @@ function M:draw(W, H)
       local d1 = snap[fcfg.d1_k] or 0
       local d2 = snap[fcfg.d2_k] or 0
       local sh = math.floor(snap[fcfg.sh_k] or 0)
+      local pop_x, pop_y = x_box, y + 21
       self:draw_fade_box('fade_box_' .. fcfg.which, x_box, y + 1, box_w, 20, fcfg.which == 'out', sh, d1, d2, pal,
-        function() self:open_fade_menu(snap, fcfg.which, x_box, y + 21) end,
+        function() self:open_fade_menu(snap, fcfg.which, pop_x, pop_y) end,
         { kind = 'fade_c1', snap = snap, which = fcfg.which, initial = d1 })
 
       local c1_txt = snap.mixed[fcfg.d1_k] and '*' or ('%.2f'):format(d1)
