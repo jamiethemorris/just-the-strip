@@ -4,6 +4,8 @@
 -- @provides
 --   inspector/app.lua
 --   inspector/bitmaps.lua
+--   inspector/item_model.lua
+--   inspector/item_view.lua
 --   inspector/model.lua
 --   inspector/theme.lua
 --   inspector/unzip.lua

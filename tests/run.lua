@@ -132,11 +132,11 @@ test('application startup/receipt/duplicate/stop never edits projects or selects
   -- Escape closes only when the menu option is on (off by default); the choice is remembered.
   local restarted=App.new(h,g);assert(restarted:start());g.key=27;assert(restarted:frame(),'Escape is ignored by default');eq(#h.writes,0)
   g.key=0;g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|Escape closes inspector|Close inspector',1,true))
-  g.menu=9;restarted:menu();eq(h.ext['ReaperInspector/escape_closes'],'1')
+  g.menu=11;restarted:menu();eq(h.ext['ReaperInspector/escape_closes'],'1')
   g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|!Escape closes inspector|Close inspector',1,true))
   g.key=27;assert(not restarted:frame());assert(restarted.closed)
   local kept=App.new(h,g);g.key=0;assert(kept:start());assert(kept:frame());g.key=27;assert(not kept:frame(),'remembered across restarts')
-  local off=App.new(h,g);g.key=0;assert(off:start());g.menu=9;off:menu();eq(h.ext['ReaperInspector/escape_closes'],'0');g.key=27;assert(off:frame());g.key=0;off:stop();eq(#h.writes,0)
+  local off=App.new(h,g);g.key=0;assert(off:start());g.menu=11;off:menu();eq(h.ext['ReaperInspector/escape_closes'],'0');g.key=27;assert(off:frame());g.key=0;off:stop();eq(#h.writes,0)
 end)
 
 test('entrypoint is relative-path safe and schedules without project mutation', function()
@@ -369,7 +369,7 @@ test('experimental artwork menu can preview and restore generic artwork without 
   local v=app.view;eq(v.theme.layout,'generic')
   assert(not v.bitmaps.cache.mcp_volthumb)
   local old=v.hits.D_VOL
-  g.menu=5;v.drag={};app:menu();eq(v.drag,nil);app:frame()
+  g.menu=7;v.drag={};app:menu();eq(v.drag,nil);app:frame()
   eq(v.theme.layout,'generic');assert(v.bitmaps.cache.mcp_volthumb)
   for _,k in ipairs({'x','y','w','h'}) do eq(v.hits.D_VOL[k],old[k]) end
   app:menu();assert(g.menus[#g.menus]:find('!Try full theme artwork',1,true));app:frame()
@@ -473,7 +473,7 @@ test('the Inspector follows the theme REAPER is using until one is chosen by han
   assert(app:load_path(REAPERTIPS));eq(app.following,false);eq(h.ext['ReaperInspector/theme_choice'],REAPERTIPS)
   h.theme_file=zip;for _=1,31 do app:frame() end;eq(app.theme_path,REAPERTIPS)   -- a hand-picked theme stays
   app:stop();app=App.new(h,g);assert(app:start());eq(app.following,false);eq(app.theme_path,REAPERTIPS)
-  g.menu=4;app:menu();eq(app.following,true);eq(app.theme_path,zip);eq(h.ext['ReaperInspector/theme_choice'],'')
+  g.menu=6;app:menu();eq(app.following,true);eq(app.theme_path,zip);eq(h.ext['ReaperInspector/theme_choice'],'')
   assert(g.menus[#g.menus]:find("Follow REAPER's theme",1,true))
   app:stop()
   h.ext['ReaperInspector/theme']='/old/0.3/value.ReaperTheme'     -- the pre-0.4 key is ignored
@@ -529,7 +529,7 @@ test('the borrowed Default 7 keeps the follow check, the remembered choice and t
   eq(app.theme.layout,'default7');eq(app.theme.borrowed,nil);eq(app.theme.live.mcpBgColR,42)
   h.theme_file=REAPERTIPS;for _=1,31 do app:frame() end;eq(app.theme.layout,'reapertips');eq(app.theme.live.mcpBgColR,42)
   -- the checkbox swaps the borrowed look and the theme's own artwork; a recognised theme is left alone
-  local same=app.theme;g.menu=5;app:menu();eq(app.theme,same);app:menu()
+  local same=app.theme;g.menu=7;app:menu();eq(app.theme,same);app:menu()
   h.theme_file=zip;for _=1,31 do app:frame() end;eq(app.theme.borrowed,true)
   app:menu();eq(app.view.options.full_theme_artwork,true);eq(app.theme.layout,'generic');eq(app.theme.borrowed,nil);eq(app.theme_path,zip)
   app:frame();eq(app.view.theme,app.theme);for _=1,31 do app:frame() end;eq(app.theme.layout,'generic')
@@ -2999,9 +2999,9 @@ test('Freeze: Smart-freeze choice is remembered in ExtState, shown in the Inspec
   local app=App.new(h,g);assert(app:start())
   eq(app.view.options.smart_freeze,false);eq(h.ext['ReaperInspector/smart_freeze'],nil)
   g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|#Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Escape closes inspector|Close inspector',1,true),'unchecked entry in the Inspector menu')
-  g.menu=6;app:menu();eq(app.view.options.smart_freeze,true);eq(h.ext['ReaperInspector/smart_freeze'],'1')
+  g.menu=8;app:menu();eq(app.view.options.smart_freeze,true);eq(h.ext['ReaperInspector/smart_freeze'],'1')
   g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Use FTC Smart-freeze|#Add FX',1,true),'checked entry')
-  g.menu=10;app:menu();assert(app.closed,'Close inspector is entry 10')
+  g.menu=12;app:menu();assert(app.closed,'Close inspector is entry 12')
   -- restart: loaded from ExtState; the button's own menu toggles it back through the app's callback
   local again=App.new(h,g);assert(again:start());eq(again.view.options.smart_freeze,true)
   again.view.options.set_smart_freeze(false);eq(again.view.options.smart_freeze,false);eq(h.ext['ReaperInspector/smart_freeze'],'0')
@@ -3067,12 +3067,12 @@ test('TK FX Browser: the two Inspector menu entries are one remembered choice, g
   local App=dofile('inspector/app.lua');tk_host(h,true,false);h.theme_file=REAPERTIPS
   local app=App.new(h,g);assert(app:start());eq(app.view.model.tk_fx_browser,nil)
   g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Escape closes inspector|Close inspector',1,true))
-  g.menu=7;app:menu();eq(app.view.model.tk_fx_browser,'main');eq(h.ext['ReaperInspector/tk_fx_browser'],'main')
-  tk_host(h,true,true);g.menu=8;app:menu();eq(app.view.model.tk_fx_browser,'mini')
+  g.menu=9;app:menu();eq(app.view.model.tk_fx_browser,'main');eq(h.ext['ReaperInspector/tk_fx_browser'],'main')
+  tk_host(h,true,true);g.menu=10;app:menu();eq(app.view.model.tk_fx_browser,'mini')
   g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|!Add FX with TK FX Browser Mini|Escape closes inspector|Close inspector',1,true))
   app:stop();local again=App.new(h,g);assert(again:start());eq(again.view.model.tk_fx_browser,'mini')
-  g.menu=8;again:menu();eq(again.view.model.tk_fx_browser,nil);eq(h.ext['ReaperInspector/tk_fx_browser'],'')
-  g.menu=10;again:menu();assert(again.closed)
+  g.menu=10;again:menu();eq(again.view.model.tk_fx_browser,nil);eq(h.ext['ReaperInspector/tk_fx_browser'],'')
+  g.menu=12;again:menu();assert(again.closed)
 end)
 
 -- Pointer-driven rig for the drag tests: a 180 pt panel (inspected strip + output strip), three FX, mouse positions in points.
@@ -3532,6 +3532,252 @@ test('empty FX slots: mirrors REAPER 40147 slots, add/container/paste/drag/delet
   allow_empty=-1;v:frame()
   eq(v.snapshot.fx_empty_slots,false);eq(v.snapshot.fx_empty_slots_avail,false)
   g.menu=0;rclick('fx1');assert(not g.menus[#g.menus]:find('Allow empty slots',1,true))
+end)
+
+-- Synthetic media item host helper for Item Properties tests.
+local function attach_items(h, items)
+  h.selected_items = items or {}
+  h.state_cc = 1
+  h.GetAppVersion = function() return '7.86/macOS-arm64' end
+  h.GetProjectStateChangeCount = function() return h.state_cc end
+  h.CountSelectedMediaItems = function() return #h.selected_items end
+  h.GetSelectedMediaItem = function(_, i) return h.selected_items[i + 1] end
+  local base_validate = h.ValidatePtr2
+  h.ValidatePtr2 = function(proj, ptr, kind)
+    if kind == 'MediaItem*' or kind == 'MediaItem_Take*' then
+      return proj == h.project and ptr and ptr.valid == true
+    end
+    return base_validate(proj, ptr, kind)
+  end
+  h.GetMediaItemInfo_Value = function(it, k) return it.values[k] or 0 end
+  h.SetMediaItemInfo_Value = function(it, k, v) it.values[k] = v; h.state_cc = h.state_cc + 1; return true end
+  h.UpdateItemInProject = function() end
+  h.CountTakes = function(it) return #(it.takes or {}) end
+  h.GetTake = function(it, i) return it.takes and it.takes[i + 1] end
+  h.GetActiveTake = function(it) return it.takes and it.takes[(it.values.I_CURTAKE or 0) + 1] end
+  h.GetTakeName = function(tk) return tk.name or '' end
+  h.GetMediaItemTakeInfo_Value = function(tk, k) return tk.values[k] or 0 end
+  h.SetMediaItemTakeInfo_Value = function(tk, k, v) tk.values[k] = v; h.state_cc = h.state_cc + 1; return true end
+  h.GetSetMediaItemTakeInfo_String = function(tk, k, v, set)
+    if k ~= 'P_NAME' then return false, '' end
+    if set then tk.name = v; h.state_cc = h.state_cc + 1 end
+    return true, tk.name or ''
+  end
+  h.TakeIsMIDI = function(tk) return tk.midi == true end
+  h.GetMediaItemTake_Source = function(tk) return tk.source end
+  h.SetMediaItemTake_Source = function(tk, src) tk.source = src; h.state_cc = h.state_cc + 1; return true end
+  h.PCM_Source_CreateFromFile = function(path)
+    return { type = 'WAVE', channels = 2, length = 3.5, path = path, section = false, reversed = false }
+  end
+  h.PCM_Source_GetSectionInfo = function(src)
+    return true, src.section == true, src.sec_start or 0, src.sec_len or 0, src.reversed == true
+  end
+  h.GetMediaSourceParent = function(src) return src.parent end
+  h.GetMediaSourceType = function(src) return src.type or 'WAVE' end
+  h.GetMediaSourceNumChannels = function(src) return src.channels or 2 end
+  h.GetMediaSourceLength = function(src) return src.length or 0, false end
+  h.GetMediaSourceFileName = function(src) return src.path or '' end
+  h.GetItemStateChunk = function(it) return true, it.chunk or '' end
+  h.SetItemStateChunk = function(it, chunk)
+    it.chunk = chunk
+    h.state_cc = h.state_cc + 1
+    local tk = h.GetActiveTake(it)
+    if tk and tk.source then
+      local sb = chunk:match('<SOURCE SECTION\n(.-)\n>\n')
+      if sb then
+        local mode = tonumber(sb:match('MODE (%d+)')) or 0
+        tk.source.section = (mode & 1) ~= 0
+        tk.source.reversed = (mode & 2) ~= 0
+        tk.source.sec_start = tonumber(sb:match('STARTPOS ([%d%.%-]+)')) or 0
+        tk.source.sec_len = tonumber(sb:match('LENGTH ([%d%.%-]+)')) or 0
+      else
+        tk.source.section = false
+        tk.source.reversed = false
+      end
+    end
+    return true
+  end
+  h.EnumPitchShiftModes = function(i)
+    local names = { [0] = 'SoundTouch', [1] = 'élastique 3.3.3 Pro', [2] = 'Rubber Band Library' }
+    if names[i] then return true, names[i] end
+    return false, ''
+  end
+  h.EnumPitchShiftSubModes = function(algo, sub)
+    if algo == 1 then
+      local subs = { [0] = 'Normal', [1] = 'Preserve Formants (Lower Pitch)' }
+      return subs[sub] or ''
+    end
+    return ''
+  end
+end
+
+local function make_item(name, opts)
+  opts = opts or {}
+  local src = {
+    type = 'WAVE', channels = 2, length = 4.995,
+    path = '/tmp/' .. name,
+    section = opts.section == true,
+    sec_start = opts.sec_start or 0,
+    sec_len = opts.sec_len or 4.995,
+    reversed = opts.reversed == true,
+  }
+  local tk = {
+    valid = true, name = name, source = src,
+    values = {
+      D_STARTOFFS = opts.startoffs or 0, D_PITCH = opts.pitch or 0,
+      D_PLAYRATE = opts.playrate or 1, B_PPITCH = opts.ppitch ~= nil and opts.ppitch or 1,
+      D_VOL = opts.vol or 1, D_PAN = opts.pan or 0,
+      I_CHANMODE = opts.chanmode or 0, I_PITCHMODE = opts.pitchmode or -1,
+      F_STRETCHFADESIZE = opts.stretchfade or 0.0025, I_STRETCHFLAGS = opts.stretchflags or 0,
+    },
+  }
+  local it = {
+    valid = true,
+    values = {
+      D_POSITION = opts.pos or 4.0, D_LENGTH = opts.len or 4.995, D_SNAPOFFSET = 0,
+      D_FADEINLEN = opts.fadein or 0, D_FADEOUTLEN = opts.fadeout or 0,
+      C_FADEINSHAPE = 0, C_FADEOUTSHAPE = 0,
+      D_FADEINDIR = 0, D_FADEOUTDIR = 0,
+      D_FADEINDIR_NEW = 0.19, D_FADEOUTDIR_NEW = 0.50,
+      D_FADEINDIR2_NEW = 0, D_FADEOUTDIR2_NEW = 0,
+      C_BEATATTACHMODE = -1, C_AUTOSTRETCH = 0, I_MIXFLAG = -1,
+      B_LOOPSRC = 0, B_MUTE = 0, C_LOCK = 0, B_ALLTAKESPLAY = 0, I_CURTAKE = 0,
+    },
+    takes = { tk },
+    chunk = '<ITEM\nPOSITION 4\nLENGTH 4.995\nLOCK 0\nNAME "' .. name .. '"\n<SOURCE WAVE\nFILE "/tmp/' .. name .. '"\n>\n>\n',
+  }
+  return it, tk
+end
+
+test('Item Properties model: reads/writes all 4 sections, preserves phase sign, handles multi-selection and chunks', function()
+  local fake = dofile('tests/synthetic.lua'); local h = fake.host()
+  local it1, tk1 = make_item('chant.wav', { pos = 4.0, len = 4.995, vol = 1.0 })
+  local it2, tk2 = make_item('riser.wav', { pos = 8.0, len = 4.995, vol = 0.5 })
+  attach_items(h, { it1, it2 })
+  local ItemModel = dofile('inspector/item_model.lua')
+  local m = ItemModel.new(h)
+
+  local s = m:snapshot()
+  eq(s.count, 2); eq(s.mixed.D_POSITION, true); eq(s.mixed.D_LENGTH, nil)
+  eq(s.mixed.T_VOL_ABS, true); eq(s.fade_v2, true)
+  eq(s.D_FADEINDIR_NEW, 0.19); eq(s.D_FADEOUTDIR_NEW, 0.50)
+
+  -- Batch item property edits apply to all selected items with balanced undo
+  assert(m:toggle_item_flag(s, 'B_MUTE', 'Mute'))
+  eq(it1.values.B_MUTE, 1); eq(it2.values.B_MUTE, 1); eq(h.open, 0)
+  assert(m:set_item_timebase(s, 1, 1))
+  eq(it1.values.C_BEATATTACHMODE, 1); eq(it1.values.C_AUTOSTRETCH, 1)
+  assert(m:set_fade_shape(s, 'in', 2))
+  eq(it1.values.C_FADEINSHAPE, 2); eq(it1.values.D_FADEINDIR_NEW, 0.5)
+  assert(m:toggle_no_autofades(s))
+  eq(m:snapshot().no_autofades, true)
+  assert(m:toggle_no_autofades(m:snapshot()))
+  eq(m:snapshot().no_autofades, false)
+
+  -- Take phase invert flips sign of D_VOL; subsequent volume edit preserves inverted polarity
+  h.selected_items = { it1 }
+  s = m:snapshot()
+  assert(m:toggle_take_phase(s))
+  eq(tk1.values.D_VOL, -1.0); eq(m:snapshot().T_PHASE_INV, true)
+  assert(m:set_take_vol(m:snapshot(), 0.5))
+  eq(tk1.values.D_VOL, -0.5); eq(m:snapshot().T_PHASE_INV, true)
+  assert(m:toggle_take_phase(m:snapshot()))
+  eq(tk1.values.D_VOL, 0.5); eq(m:snapshot().T_PHASE_INV, false)
+
+  -- Pitch/stretch mode packing and stretch flags upper-bit preservation
+  tk1.values.I_STRETCHFLAGS = 16 -- upper bit set
+  assert(m:set_pitch_mode(m:snapshot(), 1, 1))
+  eq(tk1.values.I_PITCHMODE, (1 << 16) | 1)
+  eq(m:snapshot().pitch_algo, 1); eq(m:snapshot().pitch_sub, 1)
+  assert(m:set_stretch_mode(m:snapshot(), 4))
+  eq(tk1.values.I_STRETCHFLAGS, 16 | 4)
+
+  -- Section chunk enable/disable roundtrip
+  assert(m:set_section(m:snapshot(), true, 1.0, 2.5, 0.01))
+  local s_sec = m:snapshot()
+  eq(s_sec.src_section, true); eq(s_sec.source.sec_start, 1.0); eq(s_sec.source.sec_len, 2.5)
+  assert(m:set_section(s_sec, false))
+  eq(m:snapshot().src_section, false)
+
+  -- Stale snapshot refused
+  it1.valid = false
+  eq(m:set_item_value(s_sec, 'D_POSITION', 12), false)
+end)
+
+test('Item Properties panel: top full-width layout, hide-when-empty default, disclosure persistence, fade dropdown, and shifted strip hits', function()
+  local fake = dofile('tests/synthetic.lua'); local h, g = fake.host(), fake.gfx()
+  h.GetOS = function() return 'macOS-arm64' end
+  h.theme_file = REAPERTIPS
+  local it1 = make_item('GIO_MET_vocal_riser_chant.wav')
+  attach_items(h, {})
+  local App = dofile('inspector/app.lua')
+  local app = App.new(h, g); assert(app:start())
+  g.ext_retina = 2; g.w = 2 * 220; g.h = 2 * 820
+
+  -- With no item selected and default hide_item_props_empty=true, top_h is 0
+  app:frame()
+  eq(app.view.top_h, 0)
+
+  -- Uncheck "Hide item properties when nothing selected" (menu entry 4): shows 4 dimmed headers
+  g.menu = 4; app:menu(); eq(h.ext['ReaperInspector/hide_item_props_empty'], '0')
+  app:frame()
+  assert(app.view.top_h > 60, 'collapsed headers shown when hide-when-empty is off')
+  assert(not app.view.hits['item:hdr:item'], 'headers disabled when no item is selected')
+
+  -- Select an item: Item properties section is open by default and track strip shifts down cleanly
+  h.selected_items = { it1 }
+  app:frame()
+  local top_open = app.view.top_h
+  assert(top_open > 150, 'Item properties section expanded')
+  assert(app.view.hits['item:fade_box_in'], 'visual fade-in curve box hit registered')
+  assert(app.view.hits['item:fade_box_out'], 'visual fade-out curve box hit registered')
+  local mute_hit = assert(app.view.hits.B_MUTE, 'track strip mute hit still present below item panel')
+  assert(mute_hit.y >= top_open, 'track strip controls sit below item properties panel')
+
+  -- Clicking track mute below the item panel still toggles the track mute cleanly
+  g.mouse_x = (mute_hit.x + mute_hit.w / 2) * app.view.scale
+  g.mouse_y = (mute_hit.y + mute_hit.h / 2) * app.view.scale
+  g.mouse_cap = 1; app:frame(); g.mouse_cap = 0; app:frame()
+  eq(h.a.values.B_MUTE, 1)
+
+  -- Clicking Take properties header expands it and remembers state in ExtState
+  local take_hdr = assert(app.view.hits['item:hdr:take'])
+  g.mouse_x = (take_hdr.x + 20) * app.view.scale
+  g.mouse_y = (take_hdr.y + take_hdr.h / 2) * app.view.scale
+  g.mouse_cap = 1; app:frame(); g.mouse_cap = 0; app:frame()
+  eq(h.ext['ReaperInspector/item_sec_take'], '1')
+  assert(app.view.hits['item:take_vol_sl'], 'Take properties volume slider visible when expanded')
+
+  -- Clicking visual fade-in box opens the shape dropdown and applies the chosen shape
+  local fb = assert(app.view.hits['item:fade_box_in'])
+  g.menu = 3 -- Fast end (id=2)
+  g.mouse_x = (fb.x + fb.w / 2) * app.view.scale
+  g.mouse_y = (fb.y + fb.h / 2) * app.view.scale
+  g.mouse_cap = 1; app:frame(); g.mouse_cap = 0; app:frame()
+  eq(it1.values.C_FADEINSHAPE, 2)
+
+  -- Expanding all 4 sections on a shorter window caps top_h (preserving strip height) and enables wheel scrolling
+  app.view.item_panel.open.pitch = true
+  app.view.item_panel.open.source = true
+  g.h = 2 * 560; app:frame()
+  assert(app.view.top_h <= 240, 'item panel capped so mixer strip retains >= 320 pt')
+  assert(app.view.item_panel.content_h > app.view.top_h, 'content overflows into scrollable area')
+  g.mouse_x = 80 * app.view.scale; g.mouse_y = 40 * app.view.scale; g.mouse_wheel = -120
+  app:frame()
+  assert(app.view.item_panel.scroll > 0, 'mouse wheel scrolls item properties panel')
+  g.h = 2 * 820
+
+  -- Narrow panel (< 172 pt) hides Item properties gracefully
+  g.w = 2 * 140; app:frame()
+  eq(app.view.top_h, 0)
+
+  -- Restart remembers disclosure states and hide-when-empty preference
+  g.w = 2 * 220
+  app:stop()
+  local again = App.new(h, g); assert(again:start())
+  eq(again.view.options.hide_item_props_empty, false)
+  eq(again.view.item_panel.open.take, true)
+  again:stop()
 end)
 
 for _, t in ipairs(tests) do

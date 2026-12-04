@@ -93,31 +93,41 @@ end
 function M:menu()
   local d=self.g.dock(-1)
   local out=self.view.options.output_strip~=false
+  local show_ip=self.view.options.show_item_props~=false
+  local hide_ip=self.view.options.hide_item_props_empty~=false
   local full=self.view.options.full_theme_artwork
   local smart=self.view.options.smart_freeze==true
   local esc=self.escape_closes==true
   local model=self.view.model;local tk=model.tk_fx_browser
   local function mark(which) return tk==which and '!' or model:tk_installed(which) and '' or '#' end -- greyed when that browser is not installed
-  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock inspector|'..(out and '!' or '')..'Show output strip||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..mark('main')..'Add FX with TK FX Browser|'..mark('mini')..'Add FX with TK FX Browser Mini|'..(esc and '!' or '')..'Escape closes inspector|Close inspector')
+  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock inspector|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..mark('main')..'Add FX with TK FX Browser|'..mark('mini')..'Add FX with TK FX Browser Mini|'..(esc and '!' or '')..'Escape closes inspector|Close inspector')
   if choice==1 then
     local nextdock=(d&1)~=0 and (d&(~1)) or (d|1)
     self.g.dock(nextdock);self:put('dock',nextdock,true);self.view.drag=nil
   elseif choice==2 then self:set_output(not out)
-  elseif choice==3 then self:choose_theme()
-  elseif choice==4 then self:follow()
-  elseif choice==5 then
+  elseif choice==3 then self:set_show_item_props(not show_ip)
+  elseif choice==4 then self:set_hide_item_props_empty(not hide_ip)
+  elseif choice==5 then self:choose_theme()
+  elseif choice==6 then self:follow()
+  elseif choice==7 then
     self.view.options.full_theme_artwork=not full;self.view.drag=nil
     -- Swap between the borrowed look and the theme's own artwork; a recognised theme is left alone.
     local t=self.theme and (self.theme.borrowed or self.theme.layout=='generic' and not self.theme.full_art) and Theme.resolve(self.theme_path,self:env())
     if t then self:apply(t,self.theme_path);self:live_params() end
-  elseif choice==6 then self:set_smart_freeze(not smart)
-  elseif choice==7 then self:set_tk_fx_browser(tk~='main' and 'main' or nil)
-  elseif choice==8 then self:set_tk_fx_browser(tk~='mini' and 'mini' or nil)
-  elseif choice==9 then self:set_escape_closes(not esc)
-  elseif choice==10 then self:stop() end
+  elseif choice==8 then self:set_smart_freeze(not smart)
+  elseif choice==9 then self:set_tk_fx_browser(tk~='main' and 'main' or nil)
+  elseif choice==10 then self:set_tk_fx_browser(tk~='mini' and 'mini' or nil)
+  elseif choice==11 then self:set_escape_closes(not esc)
+  elseif choice==12 then self:stop() end
 end
 function M:set_output(on)
   self.view.options.output_strip=on;self:put('output_strip',on and '1' or '0',true)
+end
+function M:set_show_item_props(on)
+  on=on==true;self.view.options.show_item_props=on;self:put('show_item_props',on and '1' or '0',true)
+end
+function M:set_hide_item_props_empty(on)
+  on=on==true;self.view.options.hide_item_props_empty=on;self:put('hide_item_props_empty',on and '1' or '0',true)
 end
 function M:set_smart_freeze(on)
   on=on==true;self.view.options.smart_freeze=on;self:put('smart_freeze',on and '1' or '0',true)
@@ -150,9 +160,21 @@ function M:start()
   local h=clamp(tonumber(self:get('height')) or 700,430,1800)
   local d=math.floor(tonumber(self:get('dock')) or 0)
   self.g.init('Reaper Inspector',w,h,d)
+  local saved_fmt=self:get('item_time_fmt')
   self.view=View.new(self.r,self.g,Model.new(self.r),self.theme,{
     load_theme=function() self:choose_theme() end,menu=function() self:menu() end,status=err or '',
     output_strip=self:get('output_strip')~='0',set_output=function(on) self:set_output(on) end,
+    show_item_props=self:get('show_item_props')~='0',
+    hide_item_props_empty=self:get('hide_item_props_empty')~='0',
+    sections={
+      item=self:get('item_sec_item')~='0',
+      take=self:get('item_sec_take')=='1',
+      pitch=self:get('item_sec_pitch')=='1',
+      source=self:get('item_sec_source')=='1',
+    },
+    on_section_change=function(k,on) self:put('item_sec_'..k,on and '1' or '0',true) end,
+    time_fmt=saved_fmt~='' and saved_fmt or 'time',
+    on_time_fmt_change=function(fmt) self:put('item_time_fmt',fmt,true) end,
     smart_freeze=self:get('smart_freeze')=='1',set_smart_freeze=function(on) self:set_smart_freeze(on) end})
   local tk=self:get('tk_fx_browser');self.view.model.tk_fx_browser=(tk=='main' or tk=='mini') and tk or nil
   self.escape_closes=self:get('escape_closes')=='1'

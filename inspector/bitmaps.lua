@@ -103,7 +103,8 @@ function M:blit(a,sx,sy,sw,sh,dx,dy,dw,dh,smooth)
     if x0~=dx or x1~=dx+dw then local k=sw/dw;sx=sx+math.floor((x0-dx)*k+.5);sw=math.max(1,math.floor((x1-x0)*k+.5));dx,dw=x0,x1-x0 end
   end
   local g=self.g;g.a=self.alpha or 1;g.mode=smooth and 0 or 4 -- (`alpha`: a layout dimming what it draws next, e.g. the knob of an empty send slot)
-  g.blit(a.slot,1,0,sx,sy,sw,sh,dx,dy,dw,dh)
+  local oy=(g.dest==-1 or g.dest==nil) and (self.oy_px or 0) or 0
+  g.blit(a.slot,1,0,sx,sy,sw,sh,dx,dy+oy,dw,dh)
 end
 -- Knob stacks are vertical strips of square frames, ordered from minimum to maximum.
 -- `fit` (points) resizes a frame to the knob it belongs to; otherwise it is drawn at native size.
@@ -125,7 +126,8 @@ function M:rotated(name,angle,x,y,size,scale)
   local S=math.floor(size*scale+.5)
   if S<=0 then return false end
   local g=self.g;g.a=self.alpha or 1;g.mode=0
-  g.blit(a.slot,1,angle,a.x,a.y,a.w,a.h,math.floor(x*scale+.5),math.floor(y*scale+.5),S,S)
+  local oy=(g.dest==-1 or g.dest==nil) and (self.oy_px or 0) or 0
+  g.blit(a.slot,1,angle,a.x,a.y,a.w,a.h,math.floor(x*scale+.5),math.floor(y*scale+.5)+oy,S,S)
   return true
 end
 -- A stack whose frames are as wide as the control and `h` points tall (theFRXST's bar-shaped pan and width).

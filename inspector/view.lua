@@ -1,6 +1,7 @@
 local here=debug.getinfo(1,'S').source:sub(2):match('^(.*[/\\])') or './'
 local Bitmaps=dofile(here..'bitmaps.lua')
 local Model=dofile(here..'model.lua')
+local ItemView=dofile(here..'item_view.lua')
 local M={};M.__index=M
 -- Geometry below is the Reapertips wide mixer strip, in logical points, measured against the
 -- native mixer at 200%. It is this theme's layout written out, not a WALTER interpreter.
@@ -30,10 +31,11 @@ end
 function M.new(r,g,model,theme,options)
   local v=setmetatable({r=r,g=g,model=model,theme=theme,options=options or {},hits={},order={},prev_cap=g.mouse_cap or 0,
     mapping=Model.volume_mapping(r),fx_offset=0,send_offset=0,held={0,0},peak=0,last_time=r.time_precise(),
-    ox=0,prefix='',choice={}},M)
+    ox=0,oy=0,top_h=0,prefix='',choice={}},M)
   v.root=v
+  v.item_panel=ItemView.new(v,v.options)
   -- The output strip is the same drawing code with its own scroll/meter state, offset and hit prefix.
-  v.out=setmetatable({fx_offset=0,send_offset=0,held={-150,-150},peak=0,last_time=r.time_precise(),ox=0,prefix='out:'},{__index=v})
+  v.out=setmetatable({fx_offset=0,send_offset=0,held={-150,-150},peak=0,last_time=r.time_precise(),ox=0,oy=0,prefix='out:'},{__index=v})
   return v
 end
 -- Where the inspected track's signal goes next: the send destination last clicked for it, else its
@@ -162,10 +164,10 @@ function M:freeze_button(s,x,y,w,h,o)
   local drawn=self:sprite(art,state,ax,ay,aw,ah)
   -- The face in device pixels: the art's own, else (no art, or art that is clear there) a rectangle just inside the cell.
   local F
-  if drawn and f then local X,Y=self:pxx(ax),self:px(ay);F={x=X+f.x,y=Y+f.y,w=f.w,h=f.h,rows=f.rows,ox=X,oy=Y,top=f.y}
+  if drawn and f then local X,Y=self:pxx(ax),self:pxy(ay);F={x=X+f.x,y=Y+f.y,w=f.w,h=f.h,rows=f.rows,ox=X,oy=Y,top=f.y}
   else
-    local X,Y=self:pxx(x+1.5),self:px(ay+1)
-    F={x=X,y=Y,w=self:pxx(x+w-1.5)-X,h=self:px(ay+ah-1)-Y,ox=X,oy=Y,top=0};F.rows={{0,F.h,0,F.w}}
+    local X,Y=self:pxx(x+1.5),self:pxy(ay+1)
+    F={x=X,y=Y,w=self:pxx(x+w-1.5)-X,h=self:pxy(ay+ah-1)-Y,ox=X,oy=Y,top=0};F.rows={{0,F.h,0,F.w}}
   end
   local one=math.max(1,math.floor(sc+.5))
   local function fill(c,rows) -- the face's own pixels, or only its first `rows` rows
@@ -223,10 +225,11 @@ end
 function M:output_enabled() return self.options.output_strip~=false end
 function M:px(v) return math.floor(v*self.scale+.5) end
 function M:pxx(v) return self:px(v+self.ox) end -- horizontal position inside the current strip
+function M:pxy(v) return self:px(v+(self.oy or 0)) end -- vertical position inside the current strip
 -- Edges are snapped to device pixels so neighbouring fills and sprites never leave seams.
 function M:rect(x,y,w,h,c)
-  local g=self.g;local X,Y=self:pxx(x),self:px(y)
-  g.set(c[1]/255,c[2]/255,c[3]/255,(c[4] or 255)/255);g.rect(X,Y,self:pxx(x+w)-X,self:px(y+h)-Y,1);g.a=1
+  local g=self.g;local X,Y=self:pxx(x),self:pxy(y)
+  g.set(c[1]/255,c[2]/255,c[3]/255,(c[4] or 255)/255);g.rect(X,Y,self:pxx(x+w)-X,self:pxy(y+h)-Y,1);g.a=1
 end
 -- align: 0 left, 1 centred (falls back to left when the text is too wide), 2 right
 function M:text(text,x,y,w,h,c,font,align)
@@ -234,12 +237,13 @@ function M:text(text,x,y,w,h,c,font,align)
   g.setfont(font=='list' and 2 or font=='header' and 3 or font=='bold' and 4 or font=='sends' and 5 or 1)
   local flags=4
   if align==2 then flags=6 elseif align==1 and g.measurestr(text)<=w*s then flags=5 end
-  g.set(c[1]/255,c[2]/255,c[3]/255,(c[4] or 255)/255);g.x=self:pxx(x);g.y=self:px(y)
-  g.drawstr(text,flags,self:pxx(x+w),self:px(y+h));g.a=1
+  g.set(c[1]/255,c[2]/255,c[3]/255,(c[4] or 255)/255);g.x=self:pxx(x);g.y=self:pxy(y)
+  g.drawstr(text,flags,self:pxx(x+w),self:pxy(y+h));g.a=1
 end
 function M:hit(id,x,y,w,h,action,menu)
   id=self.prefix..id -- hits are stored in panel coordinates; strips draw in their own
-  local hit={id=id,x=x+self.ox,y=y,w=w,h=h,action=action,menu=menu}
+  local oy=self.oy or 0
+  local hit={id=id,x=x+self.ox,y=y+oy,w=w,h=h,oy=oy,action=action,menu=menu}
   self.hits[id]=hit;self.order[#self.order+1]=hit;return hit
 end
 function M:sprite(name,state,x,y,w,h)
@@ -432,12 +436,18 @@ function M:send_menu(s,send)
 end
 function M:draw(s)
   local W,H=self.width,self.height;self.hits={};self.order={}
-  self.ox=0
+  local raw_mx,raw_my=self.mx,self.my
+  self.ox=0;self.oy=0
   self:rect(0,0,W,H,{38,38,38})
+  local top_h=self.item_panel and self.item_panel:draw(W,H) or 0
+  self.top_h=top_h
+  local SH=math.max(0,H-top_h)
   if not s then
     self.out_snapshot=nil
+    self.ox=0;self.oy=top_h
     self:text('Select a track',4,40,W-8,20,{200,200,200},'main',1)
-    self:text('Right-click for options',4,62,W-8,20,{120,120,120},'main',1);return
+    self:text('Right-click for options',4,62,W-8,20,{120,120,120},'main',1)
+    self.ox=0;self.oy=0;self.mx=raw_mx;self.my=raw_my;return
   end
   -- Two native-width strips need 172 pt; a narrower panel shows only the inspected track.
   local target,via=nil,nil
@@ -445,15 +455,20 @@ function M:draw(s)
   local o=target and self.model:output_snapshot(s,target) or nil
   self.out_snapshot=o;self.shown_send=o and via or nil;self.shown_main=o~=nil and via==nil
   local W1=o and math.floor(W/2) or W
-  self:strip(s,W1,H)
+  if self.bitmaps then self.bitmaps.oy_px=self:px(top_h) end
+  self.ox=0;self.oy=top_h;self.mx=raw_mx;self.my=raw_my-top_h
+  self:strip(s,W1,SH)
   if o then
     local out=self.out
     if out.last_guid~=o.guid then out.last_guid=o.guid;out.fx_offset=0;out.send_offset=0;out.held={-150,-150};out.peak=0 end
-    out.ox=W1;out.hits=self.hits;out.order=self.order
-    out.mx=self.mx-W1;out.my=self.my
-    out:strip(o,W-W1,H)
-    self:rect(W1-.5,0,.5,H,{20,20,20})
+    out.ox=W1;out.oy=top_h;out.hits=self.hits;out.order=self.order
+    out.mx=raw_mx-W1;out.my=raw_my-top_h
+    out:strip(o,W-W1,SH)
+    self.ox=0;self.oy=0
+    self:rect(W1-.5,top_h,.5,SH,{20,20,20})
   end
+  if self.bitmaps then self.bitmaps.oy_px=0 end
+  self.ox=0;self.oy=0;self.mx=raw_mx;self.my=raw_my
   local status=self.options.status
   if (not status or status=='') and self.theme and self.theme.error then status=self.theme.error end
   if self.notice and self.r.time_precise()<self.notice.until_time then status=self.notice.text end
@@ -466,7 +481,7 @@ function M:pointer(s,kx,ky,size,color,thin,value)
   local g,sc=self.g,self.scale
   size=size or 24;color=color or {178,178,178}
   local ang=clamp(value or s.D_PAN,-1,1)*math.pi*.75-math.pi/2
-  local cx,cy=self:pxx(kx+size/2),self:px(ky+size/2)
+  local cx,cy=self:pxx(kx+size/2),self:pxy(ky+size/2)
   local dx,dy=math.cos(ang),math.sin(ang)
   g.set(color[1]/255,color[2]/255,color[3]/255,1)
   local hw=(thin and .45 or 1)*sc
@@ -520,7 +535,7 @@ function M:pan_cap(name,cx,cy,fallback,last)
   if not w and bm and last then name=last;w,h=bm:size(name,true) end
   if w and h then bm:draw(name,0,cx-w/2+self.ox,cy-h/2,nil,nil,self.scale,true);return w end
   if self.g.circle then
-    self.g.set(.2,.2,.2,1);self.g.circle(self:pxx(cx),self:px(cy),self:px(9),1,1)
+    self.g.set(.2,.2,.2,1);self.g.circle(self:pxx(cx),self:pxy(cy),self:px(9),1,1)
   end
   return 20
 end
@@ -538,7 +553,7 @@ end
 function M:pan_dot(cx,cy,size,value)
   local a=clamp(value,-1,1)*math.pi*.75-math.pi/2
   self.g.set(.15,.15,.15,1)
-  if self.g.circle then self.g.circle(self:pxx(cx+size*.32*math.cos(a)),self:px(cy+size*.32*math.sin(a)),self:px(1),1,1) end
+  if self.g.circle then self.g.circle(self:pxx(cx+size*.32*math.cos(a)),self:pxy(cy+size*.32*math.sin(a)),self:px(1),1,1) end
 end
 function M:width_marker(cx,cy,value)
   local bm=self.bitmaps;local p=(value+1)/2
@@ -547,7 +562,7 @@ function M:width_marker(cx,cy,value)
 end
 function M:width_ring(cx,cy,size,value)
   local g=self.g;local r=size*.48
-  local function point(a) return self:pxx(cx+r*math.cos(a)),self:px(cy+r*math.sin(a)) end
+  local function point(a) return self:pxx(cx+r*math.cos(a)),self:pxy(cy+r*math.sin(a)) end
   g.set(.93,.72,.22,1)
   local x,y=point(-math.pi/2)
   for i=1,math.ceil(math.abs(clamp(value,-1,1))*24) do
@@ -4687,18 +4702,19 @@ function M:fx_target()
   for _,v in ipairs({self,self.out_snapshot and self.out or nil}) do
     local snap=v==self and self.snapshot or self.out_snapshot
     local box=v.fx_box
-    if snap and box and box.row and inside(box,v.mx,v.my) then
+    local my=v==self and (self.my-(self.top_h or 0)) or v.my
+    if snap and box and box.row and inside(box,v.mx,my) then
       if snap.fx_empty_slots then
-        local r=math.max(0,math.floor((v.my-box.y)/box.row)+v.fx_offset)
+        local r=math.max(0,math.floor((my-box.y)/box.row)+v.fx_offset)
         local occ=(snap.fx_slots or snap.fx)[r+1]
         if not occ then
           return {view=v,snap=snap,target_slot=r} -- drop directly into this empty slot
         end
-        local after=((v.my-box.y)%box.row)>=box.row*.5
+        local after=((my-box.y)%box.row)>=box.row*.5
         return {view=v,snap=snap,slot=occ.index+(after and 1 or 0),line_row=r+(after and 1 or 0),
           insert_slot=after and -1 or r}
       end
-      return {view=v,snap=snap,slot=clamp(math.floor((v.my-box.y)/box.row+.5)+v.fx_offset,0,#snap.fx)}
+      return {view=v,snap=snap,slot=clamp(math.floor((my-box.y)/box.row+.5)+v.fx_offset,0,#snap.fx)}
     end
   end
 end
@@ -4738,6 +4754,7 @@ function M:drag_feedback()
   local t=d.target
   if t then
     local v,box=t.view,t.view.fx_box
+    local prev_oy=v.oy;v.oy=self.top_h or 0
     if t.target_slot~=nil then
       local y=box.y+(t.target_slot-v.fx_offset)*box.row
       v:rect(box.x,y,box.w,box.row,{90,185,255,48})
@@ -4748,6 +4765,7 @@ function M:drag_feedback()
       local y=clamp(box.y+(row_idx-v.fx_offset)*box.row-1,box.y,box.y+math.max(box.h-2,0))
       v:rect(box.x,y,box.w,2,{90,185,255})
     end
+    v.oy=prev_oy
   end
   local g=self.g
   local text=(d.copy and '+ Copy: ' or 'Move: ')..tostring(d.grab.label)
@@ -4837,30 +4855,38 @@ function M:input(s)
       local double=self.last_click and self.last_click.id==id and now-self.last_click.time<.35
       self.last_click={id=id,time=now}
       local kind,tok=hit.kind,hit.token -- faders and pan knobs carry the track they belong to
-      if kind and tok then
+      if hit.item_drag and self.item_panel then
+        if double and hit.double then self.last_click=nil;hit.double()
+        else self.item_panel:start_drag(hit,self.mx,self.my) end
+      elseif kind and tok then
         if double then
           local reset=({D_VOL=1,D_WIDTH=1,D_DUALPANL=-1,D_DUALPANR=1})[kind] or 0
           self.model:set(tok,kind,reset)
         else
+          local smy=self.my-(hit.oy or 0)
           self.drag={kind=kind,token=tok,hit=hit,x=self.mx,y=self.my,initial=tok[kind],
-            offset=kind=='D_VOL' and math.abs(self.my-hit.fader_y)<22 and self.my-hit.fader_y or 0}
+            offset=kind=='D_VOL' and math.abs(smy-hit.fader_y)<22 and smy-hit.fader_y or 0}
         end
       elseif hit.grab then self:grab_start(hit,double,cap)
       elseif double and hit.double then self.last_click=nil;self.keep_focus=true;hit.double()
       elseif hit.action then hit.action(cap) end
     end
   end
-  if (cap&1)~=0 and self.drag and self.drag.grab then
+  if (cap&1)~=0 and self.item_panel and self.item_panel.drag then
+    self.item_panel:update_drag(self.mx,self.my,cap)
+  elseif (cap&1)~=0 and self.drag and self.drag.grab then
     if not self:grab_update(self.drag,cap,false) then self.drag=nil end
   elseif (cap&1)~=0 and self.drag then
     local d=self.drag;local fine=(cap&8)~=0 and .1 or 1;local value
+    local smy=self.my-(d.hit.oy or 0)
     if d.hit.pan_span then value=d.initial+(self.mx-d.x)*2/d.hit.pan_span*fine
     elseif d.kind~='D_VOL' then value=d.initial+((self.mx-d.x)-(self.my-d.y))/50*fine
     elseif fine<1 then local map=d.hit.mapping or self.mapping;value=map.to_gain(map.to_position(d.initial)+(d.y-self.my)/(d.hit.bottom-d.hit.top)*fine)
-    else value=(d.hit.mapping or self.mapping).to_gain((d.hit.bottom-self.my+d.offset)/(d.hit.bottom-d.hit.top)) end -- (a fader with its own curve: TK Bit's)
+    else value=(d.hit.mapping or self.mapping).to_gain((d.hit.bottom-smy+d.offset)/(d.hit.bottom-d.hit.top)) end -- (a fader with its own curve: TK Bit's)
     if not self.model:set(d.token,d.kind,value) then self.drag=nil end
   end
   if (cap&1)==0 then
+    if self.item_panel and self.item_panel.drag then self.item_panel:finish_drag() end
     local d=self.drag
     if d and d.grab and self:grab_update(d,cap,true) then self:grab_finish(d) end -- released: drop it, or it was a click after all
     self.drag=nil
@@ -4871,9 +4897,14 @@ function M:input(s)
   end
   local wheel=g.mouse_wheel or 0
   if wheel~=0 then
-    for _,v in ipairs({self,self.out_snapshot and self.out or nil}) do -- each strip scrolls its own racks
-      if inside(v.fx_box,v.mx,v.my) then v.fx_offset=v.fx_offset-(wheel>0 and 1 or -1)
-      elseif inside(v.send_box,v.mx,v.my) then v.send_offset=v.send_offset-(wheel>0 and 1 or -1) end
+    if self.item_panel and self.item_panel:handle_wheel(self.mx,self.my,wheel) then
+      -- handled by item properties scroll
+    else
+      for _,v in ipairs({self,self.out_snapshot and self.out or nil}) do -- each strip scrolls its own racks
+        local my=v==self and (self.my-(self.top_h or 0)) or v.my
+        if inside(v.fx_box,v.mx,my) then v.fx_offset=v.fx_offset-(wheel>0 and 1 or -1)
+        elseif inside(v.send_box,v.mx,my) then v.send_offset=v.send_offset-(wheel>0 and 1 or -1) end
+      end
     end
     g.mouse_wheel=0
   end
