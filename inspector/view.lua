@@ -2499,7 +2499,7 @@ function M:impback(s,H,W,g,c)
       local X=self:pxx(0);local Wd=self:pxx(W)-X
       for yy=math.floor(t0),math.ceil(H)-1 do
         local o=step*(H-yy)/(H-t0)/255
-        self.g.muladdrect(X,self:px(yy),Wd,self:px(yy+1)-self:px(yy),1,1,1,1,o,o,o,0)
+        self.g.muladdrect(X,self:pxy(yy),Wd,self:pxy(yy+1)-self:pxy(yy),1,1,1,1,o,o,o,0)
       end
     end
   end
@@ -2743,7 +2743,7 @@ function M:oldback(s,H,W,g,c)
           local X=self:pxx(0);local Wd=self:pxx(W)-X
           for yy=math.floor(t0),math.ceil(H)-1 do
             local k=step*(H-yy)/(H-t0)/255
-            self.g.muladdrect(X,self:px(yy),Wd,self:px(yy+1)-self:px(yy),1,1,1,1,k,k,k,0)
+            self.g.muladdrect(X,self:pxy(yy),Wd,self:pxy(yy+1)-self:pxy(yy),1,1,1,1,k,k,k,0)
           end
         end
       end
@@ -2897,8 +2897,8 @@ function M:lowerold(s,W,H,c)
     local l=o.label[1];lx=math.max(0,l[1]+bx);lw=math.min(l[1]+bx+l[3],W)-lx -- the name bar is cropped by a narrow strip, not nudged
     if lcs then image(mt and 'mcp_main_namebg' or 'mcp_namebg',lx,ly,lw,lh) end
     if sel and c.custom and self.g.muladdrect then                -- the track's colour fills the band, shaded by the art's grey (full colour at its brightest)
-      local X0,Y0=self:pxx(lx),self:px(ly)
-      self.g.muladdrect(X0,Y0,self:pxx(lx+lw)-X0,self:px(ly+lh)-Y0,c.base[1]/180,c.base[2]/180,c.base[3]/180,1,0,0,0,0)
+      local X0,Y0=self:pxx(lx),self:pxy(ly)
+      self.g.muladdrect(X0,Y0,self:pxx(lx+lw)-X0,self:pxy(ly+lh)-Y0,c.base[1]/180,c.base[2]/180,c.base[3]/180,1,0,0,0,0)
     end
     self:text(s.name,lx+3,ly+1,lw-6,lh-2,colour('label.color'),'header',1)
     if not mt then self:hit('name',lx,ly,lw,lh).double=function() self:rename(s) end end

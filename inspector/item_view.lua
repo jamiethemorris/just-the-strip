@@ -99,8 +99,7 @@ local function shift(c, d)
   return { clamp(c[1] + d, 0, 255), clamp(c[2] + d, 0, 255), clamp(c[3] + d, 0, 255) }
 end
 
--- Palette adapting to the active theme, with first-class matching for Reapertips themes
--- (v1.95 Dark/Green/Purple/Hybrid/Light and v1.90/Custom2).
+-- Rack-matched palette. Keep the approved Reapertips v1.90/v1.95 treatment separate.
 local function palette(theme, bm)
   local colors = theme and theme.colors or {}
   local is_rt = theme and (theme.layout == 'reapertips2' or (theme.layout == 'reapertips' and not theme.stock6)) or false
@@ -149,46 +148,116 @@ local function palette(theme, bm)
     }
   end
 
-  if light then
-    return {
-      light = true,
-      bg = mixer_bg or { 214, 214, 218 },
-      header = { 196, 198, 204 },
-      header_hover = { 184, 188, 196 },
-      border = { 160, 162, 168 },
-      field = { 232, 232, 236 },
-      field_hover = { 242, 242, 246 },
-      field_disabled = { 205, 205, 210 },
-      btn = { 202, 204, 210 },
-      btn_hover = { 186, 190, 198 },
-      text = { 26, 26, 30 },
-      label = { 82, 84, 90 },
-      dim = { 126, 128, 134 },
-      accent = accent,
-      curve = accent,
-      slider_bg = { 186, 188, 194 },
-      divider = { 150, 152, 158 },
-      hi = { 255, 255, 255, 80 },
-    }
+  -- Match the uncoloured rack/panel, not the arrangement-window background. Only sample
+  -- opaque backdrops here: several themes ship a transparent white/black list background.
+  local layout = theme and theme.layout
+  local function tone(name, x, y)
+    return bm and bm.tone and bm:tone(name, false, x, y) or nil
   end
+  local function param(name, fallback)
+    return theme and theme.param and theme.param(name, fallback) or fallback
+  end
+  local bg = mixer_bg or { 38, 39, 42 }
+  if theme and theme.stock6 or layout == 'stock6' then
+    bg = tone('mcp_extmixbg') or { 72, 72, 72 }
+  elseif layout == 'default7' or layout == 'tk' then
+    local tk = theme.tk or layout == 'tk'
+    bg = tone('mcp_extmixbg') or (tk and {
+      param('mcpBgColR', 37), param('mcpBgColG', 41), param('mcpBgColB', 48),
+    } or { 38, 38, 38 })
+  elseif layout == 'gray80' then
+    bg = tone('mcp_extmixbg') or mixer_bg or { 38, 38, 38 }
+  elseif layout == 'mydaw' or layout == 'csixsx' or layout == 'flatmadness' or layout == 'iconex' or layout == 'echolot' then
+    bg = tone('mcp_fxlist_bg') or mixer_bg or { 61, 61, 61 }
+  elseif layout == 'frxst' then
+    bg = tone('mcp_bg') or { 0, 0, 0 }
+  elseif layout == 'csix' or theme and theme.full_art then
+    bg = colors.col_seltrack or tone('mcp_bg') or { 73, 75, 78 }
+  elseif layout == 'nvk' then
+    -- view.lua: grey strip + selection wash, then the 60%-opaque list backdrop.
+    local strip = mix({64,64,64}, {255,255,255}, clamp(param('color_SelectionOpacity_param',28)/100,0,1))
+    bg = mix(strip, tone('mcp_fxlist_bg') or {31,31,31}, .6)
+  elseif layout == 'horizon' then
+    local lv = clamp(param('mcp_brightness',1),1,3)
+    local tones = theme.tone or {}
+    bg = tones[({9,11,13})[lv]] or {86,92,93}
+    -- The selected top panel is a 35%-opaque wash over that neutral strip.
+    bg = mix(bg, tone(({'mcp_top3_bgsel','mcp_top2_bgsel','mcp_top_bgsel'})[lv]) or {37,38,39}, .35)
+  elseif layout == 'imperial' then
+    bg = mix(colors.col_seltrack or {78,91,98}, tone('mcp_extmixbg') or {3,3,3}, 80/255)
+    bg = mix(bg, {0,0,0}, .2) -- the insert backdrop's black wash
+  elseif layout == 'imperial2' then
+    bg = tone('mcp_bg') or {38,38,38}
+    bg = mix(bg, {0,0,0}, .2)
+  elseif layout == 'reatools' then
+    local base = math.floor(param('tcpBgColR',58)*.88+.5)
+    bg = mix({base,base,base}, {10,10,10}, 96/255)
+  elseif layout == 'part' then
+    bg = tone('track_custom_insert_bg_select') or tone('track_custom_insert_bg') or tone('mcp_extmixbg') or {45,45,45}
+  elseif layout == 'realogix' then
+    bg = tone('mcp_bg', 6, 20) or {98,98,98}
+    bg = mix(bg, {0,0,0}, 18/255)
+  elseif layout == 'default34' then
+    bg = theme.d34 == 3 and (tone('mcp_bg', 5, 50) or {198,205,205})
+      or tone('mcp_extmixbg') or {45,45,45}
+  elseif layout == 'bit' then
+    bg = {10,10,10} -- the devices area, not the coloured name block
+  end
+
+  light = luma(bg) > 145
+  local function readable(ink, surface)
+    if math.abs(luma(ink)-luma(surface)) >= 85 then return ink end
+    return luma(surface) > 127 and {26,26,30} or {224,224,224}
+  end
+  local text = readable(fx_txt, bg)
+  local cell_art, cell_text, cell_label, cell_dim
+  -- These families bake FX status marks into their cells (or supply only a marker
+  -- on a transparent face). They collide with disclosure glyphs and button labels.
+  local marker_cells = layout == 'frxst' or layout == 'iconex' or layout == 'bit'
+  if bm and not marker_cells then
+    for _, name in ipairs({'mcp_fxlist_norm','mcp_sendlist_norm'}) do
+      local a = bm:get(name, true)
+      -- Reject blank/oversized templates and art whose overhang escapes a compact header.
+      if a and a.w > 0 and a.h/3/a.scale >= 5 and a.h/3/a.scale <= 36
+        and a.over[2]/a.scale <= 1 and a.over[4]/a.scale <= 1 then
+        local face = tone(name, a.w//2, a.h//6)
+        if face then
+          -- These normal cells are transparent washes, not opaque faces. Their RGB
+          -- (often black or white at alpha zero) must not decide the label contrast.
+          if layout == 'gray80' or theme and theme.full_art then
+            face = bg
+          elseif layout == 'default7' and not theme.tk then
+            face = mix(bg, face, .5)
+          elseif layout == 'csixsx' and light then
+            face = mix(bg, face, .2)
+          end
+          local unknown = not layout or (layout == 'generic' and not theme.full_art)
+          -- RGB-only sampling cannot establish an unknown cell's opacity. Keep the
+          -- same safe ink on both its source tone and the underlying panel, or fall back.
+          local safe = not unknown or (math.abs(luma(text)-luma(face)) >= 85
+            and (luma(text)-luma(face))*(luma(text)-luma(bg)) > 0)
+          if safe then
+            cell_art, cell_text = name, unknown and text or readable(fx_txt, face)
+            cell_label, cell_dim = mix(cell_text, face, .28), mix(cell_text, face, .55)
+            break
+          end
+        end
+      end
+    end
+  end
+  local label = mix(text, bg, .28)
   return {
-    bg = { 38, 39, 42 },
-    header = { 48, 50, 54 },
-    header_hover = { 58, 60, 66 },
-    border = { 66, 68, 74 },
-    field = { 26, 27, 30 },
-    field_hover = { 34, 36, 40 },
-    field_disabled = { 32, 33, 36 },
-    btn = { 52, 54, 60 },
-    btn_hover = { 66, 69, 77 },
-    text = fx_txt,
-    label = { 148, 152, 160 },
-    dim = { 98, 102, 110 },
-    accent = accent,
-    curve = accent,
-    slider_bg = { 22, 23, 26 },
-    divider = { 18, 19, 21 },
-    hi = { 255, 255, 255, 20 },
+    light = light, cell_art = cell_art, cell_text = cell_text, cell_label = cell_label, cell_dim = cell_dim,
+    has_cell_art = cell_art ~= nil,
+    bg = bg, header = shift(bg, light and -12 or 10), header_hover = shift(bg, light and -22 or 20),
+    border = shift(bg, light and -50 or 36),
+    field = shift(bg, light and 22 or -16), field_hover = shift(bg, light and 30 or -6),
+    field_disabled = shift(bg, light and 6 or -6),
+    btn = shift(bg, light and -8 or 14), btn_hover = shift(bg, light and -18 or 24),
+    text = text, label = label, dim = mix(text, bg, .55),
+    accent = accent, curve = accent,
+    slider_bg = shift(bg, -24), divider = shift(bg, light and -60 or -24),
+    hi = light and {255,255,255,80} or {255,255,255,20},
   }
 end
 
@@ -307,18 +376,18 @@ function M:draw_header(key, title, badge, y, W, pal, enabled)
   if not self:in_bounds(y, HEADER_H) then return end
   local v = self.view
   local hov = enabled and self:hover(0, y, W, HEADER_H)
-  if pal.has_cell_art then
-    v:sprite('mcp_fxlist_norm', hov and 1 or 0, 1, y, W - 2, HEADER_H)
-  else
+  local drew_cell = pal.has_cell_art and v:sprite(pal.cell_art or 'mcp_fxlist_norm', hov and 1 or 0, 1, y, W - 2, HEADER_H)
+  if not drew_cell then
     v:rect(0, y, W, HEADER_H, hov and pal.header_hover or pal.header)
     if pal.hi then v:rect(0, y, W, 0.5, pal.hi) end
     v:rect(0, y + HEADER_H - 0.5, W, 0.5, pal.divider)
   end
   local arrow = (enabled and self.open[key]) and '▾' or '▸'
-  v:text(arrow, 6, y, 12, HEADER_H, pal.text, 'main', 0)
-  v:text(title, 17, y, W - 24, HEADER_H, pal.text, 'bold', 0)
+  local text = drew_cell and pal.cell_text or pal.text
+  v:text(arrow, 6, y, 12, HEADER_H, text, 'main', 0)
+  v:text(title, 17, y, W - 24, HEADER_H, text, 'bold', 0)
   if badge and badge ~= '' then
-    v:text(badge, 17, y, W - 24, HEADER_H, pal.label, 'main', 2)
+    v:text(badge, 17, y, W - 24, HEADER_H, drew_cell and (pal.cell_label or pal.label) or pal.label, 'main', 2)
   end
   if enabled then
     self:register_hit('hdr:' .. key, 0, y, W, HEADER_H, {
@@ -400,16 +469,19 @@ function M:draw_button(id, x, y, w, h, label, pal, opts)
   local v = self.view
   local disabled = opts.disabled == true
   local hov = (not disabled) and self:hover(x, y, w, h)
+  local drew_cell = false
   if pal.has_cell_art then
     local prev_a = v.bitmaps.alpha
     if disabled then v.bitmaps.alpha = 0.55 end
-    v:sprite('mcp_fxlist_norm', hov and 1 or 0, x, y, w, h)
+    drew_cell = v:sprite(pal.cell_art or 'mcp_fxlist_norm', hov and 1 or 0, x, y, w, h)
     v.bitmaps.alpha = prev_a
-  else
+  end
+  if not drew_cell then
     v:rect(x, y, w, h, disabled and pal.field_disabled or (hov and pal.btn_hover or pal.btn))
     self:draw_border(x, y, w, h, hov and pal.accent or pal.border)
   end
-  v:text(label, x + 2, y, math.max(4, w - 4), h, disabled and pal.dim or pal.text, 'main', 1)
+  local text = drew_cell and (disabled and (pal.cell_dim or pal.dim) or (pal.cell_text or pal.text)) or (disabled and pal.dim or pal.text)
+  v:text(label, x + 2, y, math.max(4, w - 4), h, text, 'main', 1)
   if not disabled then
     self:register_hit(id, x, y, w, h, opts)
   end

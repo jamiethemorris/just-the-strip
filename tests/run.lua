@@ -3829,6 +3829,198 @@ test('Item Properties panel: top full-width layout, hide-when-empty default, dis
   again:stop()
 end)
 
+-- Self-contained palette fixtures: unlike installed-theme tests these need no theme archive or live host.
+local function item_palette(theme, tones, absent)
+  local ItemView = dofile('inspector/item_view.lua')
+  local fake = dofile('tests/synthetic.lua')
+  local h, g = fake.host(), fake.gfx()
+  h.CountSelectedMediaItems = function() return 0 end
+  local v = {r=h, g=g, theme=theme, mx=-1, my=-1, rect=function() end}
+  v.bitmaps = {
+    get=function(_, name)
+      if absent or not tones[name] then return nil end
+      return {w=60, h=108, scale=2, over={0,0,0,0}}
+    end,
+    tone=function(_, name) return tones[name] end,
+  }
+  local panel = ItemView.new(v)
+  local pal
+  panel.draw_header = function(_, _, _, _, _, _, p) pal=p end
+  eq(panel:draw(220,820),74)
+  return pal, panel, v
+end
+
+local function rgb_eq(a,b)
+  for i=1,3 do assert(math.abs(a[i]-b[i])<0.01, ('channel %d: %s ~= %s'):format(i,a[i],b[i])) end
+end
+
+test('Item Properties matches stock 6 rack tone and normal cell artwork', function()
+  local ink, accent = {191,191,191}, {90,180,70}
+  local p = item_palette({layout='reapertips',stock6=true,colors={mcp_fx_normal=ink,col_vumid=accent}},
+    {mcp_extmixbg={72,72,72},mcp_fxlist_norm={38,38,38}})
+  rgb_eq(p.bg,{72,72,72})
+  eq(p.cell_art,'mcp_fxlist_norm');rgb_eq(p.cell_text,ink);rgb_eq(p.accent,accent)
+end)
+
+test('Item Properties headers and buttons use their own cell ink without dimming empty headers', function()
+  local p, panel, v = item_palette({layout='part',colors={mcp_fx_normal={0,0,0}}},
+    {track_custom_insert_bg={45,45,45},mcp_fxlist_norm={113,210,174}})
+  local sprites, texts = {}, {}
+  v.sprite=function(_,name,...) sprites[#sprites+1]={name,v.bitmaps.alpha,...};return true end
+  v.text=function(_,s,x,y,w,h,c) texts[s]=c end
+  v.px=function(_,x) return x end;v.pxx=v.px
+  v.hit=function() return {} end
+  panel.draw_header=dofile('inspector/item_view.lua').draw_header
+  panel:draw_header('item','Item properties',nil,0,220,p,false)
+  eq(sprites[1][1],'mcp_fxlist_norm');eq(sprites[1][2],nil)
+  rgb_eq(texts['Item properties'],{0,0,0});rgb_eq(texts['▸'],texts['Item properties'])
+  assert(p.text[1]>180,'panel field ink must remain readable on the dark rack')
+  panel:draw_button('test',4,22,80,17,'Button',p,{disabled=true})
+  eq(sprites[2][2],.55);eq(v.bitmaps.alpha,nil)
+end)
+
+test('Item Properties palette covers dark/light families, borrowed stock, and generic/nil fallback', function()
+  local fixtures = {
+    {'default7',{38,38,38},'mcp_extmixbg'}, {'gray80',{242,239,223},'mcp_extmixbg'},
+    {'frxst',{0,0,0},'mcp_bg'}, {'mydaw',{141,141,141},'mcp_fxlist_bg'},
+    {'csixsx',{206,206,206},'mcp_fxlist_bg'}, {'csix',{73,75,78}},
+    {'flatmadness',{56,56,56},'mcp_fxlist_bg'}, {'iconex',{239,239,239},'mcp_fxlist_bg'},
+    {'nvk',{65,65,65},'mcp_fxlist_bg',{31,31,31}},
+    {'horizon',{69,73,74},'mcp_top3_bgsel',{37,38,39}},
+    {'imperial',{43,50,54},'mcp_extmixbg',{3,3,3}},
+    {'imperial2',{62,73,78},'mcp_bg',{78,91,98}}, {'reatools',{36,36,36}},
+    {'part',{45,45,45},'track_custom_insert_bg'}, {'part',{61,61,61},'track_custom_insert_bg'},
+    {'part',{131,131,131},'track_custom_insert_bg'},
+    {'realogix',{91,91,91},'mcp_bg',{98,98,98}},
+    {'default34',{64,64,64},'mcp_extmixbg'}, {'echolot',{42,44,45},'mcp_fxlist_bg'},
+    {'bit',{10,10,10}}, {'generic',{191,201,211}},
+  }
+  for _, f in ipairs(fixtures) do
+    local theme={layout=f[1],colors={col_mixerbg={191,201,211},mcp_fx_normal={205,205,205},col_vumid={40,180,90}}}
+    local tones={mcp_fxlist_norm=f[1]=='generic' and {210,210,210} or {38,38,38}}
+    if f[3] then tones[f[3]]=f[4] or f[2] end
+    local p=item_palette(theme,tones)
+    rgb_eq(p.bg,f[2]);rgb_eq(p.accent,{40,180,90})
+    local marker = f[1]=='frxst' or f[1]=='iconex' or f[1]=='bit'
+    eq(p.has_cell_art,not marker)
+    if not marker then eq(p.cell_art,'mcp_fxlist_norm') end
+    local function lum(c) return .212*c[1]+.701*c[2]+.087*c[3] end
+    assert(math.abs(lum(p.text)-lum(p.bg))>=85, f[1]..' panel contrast')
+    assert(math.abs(lum(p.label)-lum(p.bg))>=60, f[1]..' label contrast')
+    assert(math.abs(lum(p.border)-lum(p.bg))>=24, f[1]..' border contrast')
+  end
+  for _, bg in ipairs({{37,41,48},{213,217,223}}) do
+    local p=item_palette({layout='default7',tk={},colors={mcp_fx_normal={16,48,61}}},{mcp_extmixbg=bg})
+    rgb_eq(p.bg,bg);eq(p.light,bg[1]>145)
+  end
+  local borrowed=item_palette({layout='default7',borrowed=true,colors={mcp_fx_normal={38,38,38}}},
+    {mcp_extmixbg={38,38,38},mcp_fxlist_norm={255,255,255}})
+  rgb_eq(borrowed.bg,{38,38,38});rgb_eq(borrowed.cell_text,{38,38,38})
+  local d3=item_palette({layout='default34',d34=3,colors={}},{mcp_bg={205,211,211}})
+  rgb_eq(d3.bg,{205,211,211})
+  local full=item_palette({layout='generic',full_art=true,colors={col_seltrack={55,60,65}}},{})
+  rgb_eq(full.bg,{55,60,65})
+  local niltheme=item_palette(nil,{})
+  rgb_eq(niltheme.bg,{38,39,42});eq(niltheme.has_cell_art,false)
+end)
+
+test('Item Properties uses compatible send cells or clean fallback when artwork is absent or unsuitable', function()
+  local theme={layout='generic',colors={col_mixerbg={230,230,230},mcp_fx_normal={25,25,25}}}
+  local p,panel,v=item_palette(theme,{mcp_sendlist_norm={210,210,210}})
+  eq(p.cell_art,'mcp_sendlist_norm')
+  local draws={}
+  v.sprite=function(_,name) draws[#draws+1]=name;return false end
+  v.rect=function() draws[#draws+1]='fallback' end
+  v.text=function() end;v.px=function(_,x) return x end;v.pxx=v.px
+  panel.draw_header=dofile('inspector/item_view.lua').draw_header
+  panel:draw_header('item','Header',nil,0,220,p,false)
+  eq(draws[1],'mcp_sendlist_norm');eq(draws[2],'fallback')
+  p=item_palette(theme,{},true);eq(p.has_cell_art,false)
+  local unknown=item_palette(theme,{mcp_fxlist_norm={0,0,0}})
+  eq(unknown.has_cell_art,false) -- unknown transparent/opaque faces must not invert the panel's safe ink
+  -- Too-tall art and large yellow-guide overhangs cannot safely fit an 18 pt header.
+  panel.draw_header=function(_,_,_,_,_,_,pal) p=pal end
+  v.bitmaps.get=function() return {w=10,h=600,scale=1,over={0,0,0,0}} end
+  panel:draw(220,820);eq(p.has_cell_art,false)
+  v.bitmaps.get=function() return {w=10,h=54,scale=1,over={0,8,0,0}} end
+  panel:draw(220,820);eq(p.has_cell_art,false)
+end)
+
+test('Item Properties rejects marker-only list sprites as header/button faces', function()
+  for _,layout in ipairs({'frxst','iconex','bit'}) do
+    local p=item_palette({layout=layout,colors={mcp_fx_normal={180,180,180}}},
+      {mcp_bg={0,0,0},mcp_fxlist_bg={38,38,38},mcp_fxlist_norm={255,255,255},mcp_sendlist_norm={255,255,255}})
+    eq(p.has_cell_art,false)
+  end
+end)
+
+test('Reapertips palettes and dropdown artwork retain their approved treatment', function()
+  for _,layout in ipairs({'reapertips','reapertips2'}) do
+    local ink={216,216,216}
+    local p,panel,v=item_palette({layout=layout,version=2,colors={mcp_fx_normal=ink}},
+      {mcp_fxlist_norm={38,38,38},custom_mcp_dropdown_bg={40,40,40},custom_mcp_dropdown_arrow={200,200,200}})
+    eq(p.is_rt,true);rgb_eq(p.bg,{61,61,61});rgb_eq(p.field,{37,37,37});rgb_eq(p.text,ink)
+    eq(p.has_cell_art,true);eq(p.has_dd_art,true);eq(p.has_dd_arrow,true)
+    local drawn,labels={},{}
+    v.sprite=function(_,name) drawn[#drawn+1]={name,v.bitmaps.alpha};return true end
+    v.text=function(_,s,x,y,w,h,c) labels[s]=c end
+    v.hit=function() return {} end
+    panel.draw_header=dofile('inspector/item_view.lua').draw_header
+    panel:draw_header('item','Item properties',nil,0,220,p,false)
+    eq(drawn[1][1],'mcp_fxlist_norm');eq(drawn[1][2],nil)
+    rgb_eq(labels['Item properties'],ink);rgb_eq(labels['▸'],ink)
+    panel:draw_field('menu',4,20,80,16,'Time',p,{dropdown=true})
+    eq(drawn[2][1],'custom_mcp_dropdown_bg');eq(drawn[3][1],'custom_mcp_dropdown_arrow')
+  end
+end)
+
+-- Local-artwork lane, like the existing layout tests above; the pixels are synthetic.
+test('Every strip layout translates direct graphics calls exactly once below Item Properties', function()
+  local fake=dofile('tests/synthetic.lua')
+  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local names={'Default_6.0','Default_7.0','TK Theme Dark','TK Theme Light','80gray v2.2 Classic',
+    'theFRXST 3.three','Mydaw','CSIX-SX-dark','CSIX-DM-Onyx','Flat Madness CI 5.1.0 Dark','iconEX Light',
+    'nvk_THEME_Dark','nvk_THEME_Light','Horizon_Dark_Theme','Horizon_Theme',
+    'WT_Imperial_V5_WIPsnapshot_build','WT_Imperial','Imperial_LCS-mod-dark_v3','ReaTools Dark V2.49.2',
+    'paRt - Dark','paRt - Dimmed','paRt - Light','Realogix','Default_3.0','Default_4.0','Echolot_FTC','TK Theme Bit'}
+  for _,name in ipairs(names) do
+    local h,g=fake.host(),fake.gfx()
+    h.GetOS=function() return 'macOS-arm64' end
+    h.GetTrackColor=function() return 1 end -- exercises the older Imperials' direct name-band tint
+    local t=assert(Theme.resolve(home..name..'.ReaperThemeZip',{cache=h.cache..'/item-offset',mkdir=h.RecursiveCreateDirectory}))
+    local v=View.new(h,g,Model.new(h),t,{show_item_props=false,output_strip=false})
+    g.w,g.h=244,1040;v:frame()
+    -- Force a nonzero seam correction: the ordinary gfx fixture returns one flat tone everywhere.
+    local original=v.bitmaps.tone
+    v.bitmaps.tone=function(bm,art,left,x,y)
+      if y and (x==4 or x==5) and art:match('^mcp_.*bg') then return {y,y,y} end
+      return original(bm,art,left,x,y)
+    end
+    local calls
+    for _,kind in ipairs({'rect','line','muladdrect','drawstr'}) do
+      g[kind]=function(...)
+        if g.dest~=-1 and g.dest~=nil then return end
+        local a={...}
+        calls[#calls+1]=kind=='drawstr' and {kind,g.y,a[4]} or {kind,a[2],kind=='line' and a[4] or nil}
+      end
+    end
+    local function render(oy)
+      calls={};v.ox,v.oy,v.mx,v.my=0,oy,-1,-1;v.hits={};v.bitmaps.oy_px=v:px(oy)
+      v:strip(v.snapshot,122,520)
+      return calls
+    end
+    local plain,shifted=render(0),render(74)
+    eq(#plain,#shifted);assert(#plain>0,name..' must actually draw')
+    for i,a in ipairs(plain) do
+      local b=shifted[i];eq(a[1],b[1])
+      for j=2,3 do
+        if a[j] then assert(b[j]-a[j]==148, name..' '..a[1]..' Y delta '..tostring(b[j]-a[j])) end
+      end
+    end
+  end
+end)
+
 for _, t in ipairs(tests) do
   local ok, err = xpcall(t[2], debug.traceback)
   if ok then passed = passed + 1; print('PASS '..t[1]) else print('FAIL '..t[1]..'\n'..err) end
