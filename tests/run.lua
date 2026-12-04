@@ -129,7 +129,14 @@ test('application startup/receipt/duplicate/stop never edits projects or selects
   local otherg=fake.gfx();local other=App.new(h,otherg);assert(not other:start());assert(not otherg.initialized)
   assert(not app:frame());eq(h.ext['ReaperInspector/status'],'stopped');eq(h.ext['ReaperInspector/owner'],nil)
   app:stop();eq(#h.writes,0)
-  local restarted=App.new(h,g);assert(restarted:start());g.key=27;assert(not restarted:frame());eq(#h.writes,0)
+  -- Escape closes only when the menu option is on (off by default); the choice is remembered.
+  local restarted=App.new(h,g);assert(restarted:start());g.key=27;assert(restarted:frame(),'Escape is ignored by default');eq(#h.writes,0)
+  g.key=0;g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|Escape closes inspector|Close inspector',1,true))
+  g.menu=9;restarted:menu();eq(h.ext['ReaperInspector/escape_closes'],'1')
+  g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|!Escape closes inspector|Close inspector',1,true))
+  g.key=27;assert(not restarted:frame());assert(restarted.closed)
+  local kept=App.new(h,g);g.key=0;assert(kept:start());assert(kept:frame());g.key=27;assert(not kept:frame(),'remembered across restarts')
+  local off=App.new(h,g);g.key=0;assert(off:start());g.menu=9;off:menu();eq(h.ext['ReaperInspector/escape_closes'],'0');g.key=27;assert(off:frame());g.key=0;off:stop();eq(#h.writes,0)
 end)
 
 test('entrypoint is relative-path safe and schedules without project mutation', function()
@@ -2991,10 +2998,10 @@ test('Freeze: Smart-freeze choice is remembered in ExtState, shown in the Inspec
   local App=dofile('inspector/app.lua');ftc_host(h);h.theme_file=REAPERTIPS
   local app=App.new(h,g);assert(app:start())
   eq(app.view.options.smart_freeze,false);eq(h.ext['ReaperInspector/smart_freeze'],nil)
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|#Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Close inspector',1,true),'unchecked entry in the Inspector menu')
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|#Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Escape closes inspector|Close inspector',1,true),'unchecked entry in the Inspector menu')
   g.menu=6;app:menu();eq(app.view.options.smart_freeze,true);eq(h.ext['ReaperInspector/smart_freeze'],'1')
   g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Use FTC Smart-freeze|#Add FX',1,true),'checked entry')
-  g.menu=9;app:menu();assert(app.closed,'Close inspector is entry 9')
+  g.menu=10;app:menu();assert(app.closed,'Close inspector is entry 10')
   -- restart: loaded from ExtState; the button's own menu toggles it back through the app's callback
   local again=App.new(h,g);assert(again:start());eq(again.view.options.smart_freeze,true)
   again.view.options.set_smart_freeze(false);eq(again.view.options.smart_freeze,false);eq(h.ext['ReaperInspector/smart_freeze'],'0')
@@ -3059,13 +3066,13 @@ test('TK FX Browser: the two Inspector menu entries are one remembered choice, g
   h.GetOS=function() return 'macOS-arm64' end
   local App=dofile('inspector/app.lua');tk_host(h,true,false);h.theme_file=REAPERTIPS
   local app=App.new(h,g);assert(app:start());eq(app.view.model.tk_fx_browser,nil)
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Close inspector',1,true))
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Escape closes inspector|Close inspector',1,true))
   g.menu=7;app:menu();eq(app.view.model.tk_fx_browser,'main');eq(h.ext['ReaperInspector/tk_fx_browser'],'main')
   tk_host(h,true,true);g.menu=8;app:menu();eq(app.view.model.tk_fx_browser,'mini')
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|!Add FX with TK FX Browser Mini|Close inspector',1,true))
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|!Add FX with TK FX Browser Mini|Escape closes inspector|Close inspector',1,true))
   app:stop();local again=App.new(h,g);assert(again:start());eq(again.view.model.tk_fx_browser,'mini')
   g.menu=8;again:menu();eq(again.view.model.tk_fx_browser,nil);eq(h.ext['ReaperInspector/tk_fx_browser'],'')
-  g.menu=9;again:menu();assert(again.closed)
+  g.menu=10;again:menu();assert(again.closed)
 end)
 
 -- Pointer-driven rig for the drag tests: a 180 pt panel (inspected strip + output strip), three FX, mouse positions in points.

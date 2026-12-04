@@ -95,9 +95,10 @@ function M:menu()
   local out=self.view.options.output_strip~=false
   local full=self.view.options.full_theme_artwork
   local smart=self.view.options.smart_freeze==true
+  local esc=self.escape_closes==true
   local model=self.view.model;local tk=model.tk_fx_browser
   local function mark(which) return tk==which and '!' or model:tk_installed(which) and '' or '#' end -- greyed when that browser is not installed
-  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock inspector|'..(out and '!' or '')..'Show output strip||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..mark('main')..'Add FX with TK FX Browser|'..mark('mini')..'Add FX with TK FX Browser Mini|Close inspector')
+  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock inspector|'..(out and '!' or '')..'Show output strip||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..mark('main')..'Add FX with TK FX Browser|'..mark('mini')..'Add FX with TK FX Browser Mini|'..(esc and '!' or '')..'Escape closes inspector|Close inspector')
   if choice==1 then
     local nextdock=(d&1)~=0 and (d&(~1)) or (d|1)
     self.g.dock(nextdock);self:put('dock',nextdock,true);self.view.drag=nil
@@ -112,13 +113,18 @@ function M:menu()
   elseif choice==6 then self:set_smart_freeze(not smart)
   elseif choice==7 then self:set_tk_fx_browser(tk~='main' and 'main' or nil)
   elseif choice==8 then self:set_tk_fx_browser(tk~='mini' and 'mini' or nil)
-  elseif choice==9 then self:stop() end
+  elseif choice==9 then self:set_escape_closes(not esc)
+  elseif choice==10 then self:stop() end
 end
 function M:set_output(on)
   self.view.options.output_strip=on;self:put('output_strip',on and '1' or '0',true)
 end
 function M:set_smart_freeze(on)
   on=on==true;self.view.options.smart_freeze=on;self:put('smart_freeze',on and '1' or '0',true)
+end
+-- Off unless chosen: Escape is easy to hit by accident while the Inspector has keyboard focus.
+function M:set_escape_closes(on)
+  on=on==true;self.escape_closes=on;self:put('escape_closes',on and '1' or '0',true)
 end
 -- 'main', 'mini' or nil (REAPER's own Add FX browser); one choice, so ticking one unticks the other.
 function M:set_tk_fx_browser(which)
@@ -149,6 +155,7 @@ function M:start()
     output_strip=self:get('output_strip')~='0',set_output=function(on) self:set_output(on) end,
     smart_freeze=self:get('smart_freeze')=='1',set_smart_freeze=function(on) self:set_smart_freeze(on) end})
   local tk=self:get('tk_fx_browser');self.view.model.tk_fx_browser=(tk=='main' or tk=='mini') and tk or nil
+  self.escape_closes=self:get('escape_closes')=='1'
   self:put('error',err or '');self:receipt('running');return true
 end
 function M:frame()
@@ -158,7 +165,7 @@ function M:frame()
     self:live_params()
   end
   local key=self.g.getchar()
-  if key<0 or key==27 or self:get('stop')==self.owner then self:stop();return false end
+  if key<0 or (key==27 and self.escape_closes) or self:get('stop')==self.owner then self:stop();return false end
   self.view:frame();self.frames=self.frames+1
   if not self.closed then self:receipt('running') end
   return not self.closed
