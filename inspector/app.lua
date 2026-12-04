@@ -95,7 +95,9 @@ function M:menu()
   local out=self.view.options.output_strip~=false
   local full=self.view.options.full_theme_artwork
   local smart=self.view.options.smart_freeze==true
-  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock inspector|'..(out and '!' or '')..'Show output strip||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|Close inspector')
+  local model=self.view.model;local tk=model.tk_fx_browser
+  local function mark(which) return tk==which and '!' or model:tk_installed(which) and '' or '#' end -- greyed when that browser is not installed
+  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock inspector|'..(out and '!' or '')..'Show output strip||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..mark('main')..'Add FX with TK FX Browser|'..mark('mini')..'Add FX with TK FX Browser Mini|Close inspector')
   if choice==1 then
     local nextdock=(d&1)~=0 and (d&(~1)) or (d|1)
     self.g.dock(nextdock);self:put('dock',nextdock,true);self.view.drag=nil
@@ -108,13 +110,20 @@ function M:menu()
     local t=self.theme and (self.theme.borrowed or self.theme.layout=='generic' and not self.theme.full_art) and Theme.resolve(self.theme_path,self:env())
     if t then self:apply(t,self.theme_path);self:live_params() end
   elseif choice==6 then self:set_smart_freeze(not smart)
-  elseif choice==7 then self:stop() end
+  elseif choice==7 then self:set_tk_fx_browser(tk~='main' and 'main' or nil)
+  elseif choice==8 then self:set_tk_fx_browser(tk~='mini' and 'mini' or nil)
+  elseif choice==9 then self:stop() end
 end
 function M:set_output(on)
   self.view.options.output_strip=on;self:put('output_strip',on and '1' or '0',true)
 end
 function M:set_smart_freeze(on)
   on=on==true;self.view.options.smart_freeze=on;self:put('smart_freeze',on and '1' or '0',true)
+end
+-- 'main', 'mini' or nil (REAPER's own Add FX browser); one choice, so ticking one unticks the other.
+function M:set_tk_fx_browser(which)
+  if which~='main' and which~='mini' then which=nil end
+  self.view.model.tk_fx_browser=which;self:put('tk_fx_browser',which or '',true)
 end
 function M:start()
   -- Direct/CLI duplicates ask the exact incumbent to stop; never steal its registry.
@@ -139,6 +148,7 @@ function M:start()
     load_theme=function() self:choose_theme() end,menu=function() self:menu() end,status=err or '',
     output_strip=self:get('output_strip')~='0',set_output=function(on) self:set_output(on) end,
     smart_freeze=self:get('smart_freeze')=='1',set_smart_freeze=function(on) self:set_smart_freeze(on) end})
+  local tk=self:get('tk_fx_browser');self.view.model.tk_fx_browser=(tk=='main' or tk=='mini') and tk or nil
   self:put('error',err or '');self:receipt('running');return true
 end
 function M:frame()

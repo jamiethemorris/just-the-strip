@@ -209,8 +209,9 @@ function M:verify(token) return self:valid(token) end
 -- FeedTheCat's Smart-freeze scripts are found through REAPER's own action list (reaper-kb.ini is only read, never
 -- written): a SCR line names the script's path, and "_" + its RS id resolves to the session's command id.
 local FTC={tracks='smart-freeze selected tracks.lua',settings='smart-freeze settings.lua'}
-function M:ftc_command(which)
-  local r=self.r;local tail=FTC[which]
+function M:ftc_command(which) return self:script_command(FTC[which]) end
+function M:script_command(tail)
+  local r=self.r
   if not tail or not r.GetResourcePath or not r.NamedCommandLookup then return nil end
   local f=io.open(r.GetResourcePath()..'/reaper-kb.ini','rb');if not f then return nil end
   local id
@@ -429,6 +430,37 @@ function M:goto_send_dest(token,send)
   if r.Main_OnCommandEx then r.Main_OnCommandEx(40913,0,token.project) end -- scroll selected track into view
   return true
 end
+-- TouristKiller's TK FX Browser or its Mini edition (self.tk_fx_browser: 'main' or 'mini') as an optional stand-in for
+-- REAPER's Add FX browser. Each publishes "running", a per-frame "heartbeat" and a "visibility" flag in ExtState; showing
+-- a running one is writing that flag, as TK's own toggle actions do. "running" is saved to disk, so the heartbeat is what proves it.
+local TKFX={main={'TK_FX_BROWSER','tk_fx_browser.lua'},mini={'TK_FX_BROWSER_MINI','tk_fx_browser mini.lua'}}
+function M:tk_alive(which)
+  local r=self.r;local section=TKFX[which] and TKFX[which][1]
+  if not section or not r.GetExtState or r.GetExtState(section,'running')~='true' then return false end
+  local beat=tonumber(r.GetExtState(section,'heartbeat'))
+  return beat~=nil and r.time_precise~=nil and math.abs(r.time_precise()-beat)<2
+end
+function M:tk_installed(which) return TKFX[which]~=nil and self:script_command(TKFX[which][2])~=nil end
+function M:tk_visible(which)
+  return self:tk_alive(which) and self.r.GetExtState(TKFX[which][1],'visibility')~='hidden'
+end
+-- TK's browser adds to the current project's first selected track (the master when that is selected). It is used only
+-- when that is this track; anything else (the output strip, another project tab) keeps REAPER's own browser.
+function M:tk_show(token)
+  local r=self.r;local which=self.tk_fx_browser;local b=TKFX[which]
+  if not b or not r.GetExtState or not r.SetExtState or not r.EnumProjects then return false end
+  if r.EnumProjects(-1)~=token.project then return false end
+  local master=r.GetMasterTrack and r.GetMasterTrack(token.project)
+  local target=master and r.IsTrackSelected and r.IsTrackSelected(master) and master or r.GetSelectedTrack(token.project,0)
+  if target~=token.track then return false end
+  if not self:tk_alive(which) then -- not running: start it; not installed: REAPER's browser
+    local cmd=r.Main_OnCommandEx and self:script_command(b[2])
+    if not cmd then return false end
+    r.Main_OnCommandEx(cmd,0,0)
+  end
+  r.SetExtState(b[1],'visibility','visible',true)
+  return which
+end
 -- Opens REAPER's "Add FX to track" browser without the FX chain, as a mixer slot click does.
 -- The browser (40271, a toggle) targets the last-touched track, so it is only used when that is
 -- this track; it is closed first if already open so it re-targets. Otherwise the chain is the
@@ -436,6 +468,7 @@ end
 function M:add_fx(token)
   if not self:valid(token) then return false end
   local r=self.r
+  local tk=self:tk_show(token);if tk then return true,tk end
   if r.Main_OnCommandEx and r.GetLastTouchedTrack and r.GetLastTouchedTrack()==token.track then
     if r.GetToggleCommandStateEx and r.GetToggleCommandStateEx(0,40271)==1 then r.Main_OnCommandEx(40271,0,token.project) end
     r.Main_OnCommandEx(40271,0,token.project);return true
@@ -453,7 +486,7 @@ function M:fx_replace_start(token,fx)
   local ok,why=self:add_fx(token)
   if not ok then return false end
   self.pending_replace={token=token,old_guid=fx.guid,prev_count=r.TrackFX_GetCount(token.track),
-    use_browser=why~='chain',seen_open=false,started=r.time_precise and r.time_precise() or 0}
+    use_browser=why==nil,tk=why~='chain' and why or nil,seen_open=false,started=r.time_precise and r.time_precise() or 0}
   return true
 end
 function M:poll_replace()
@@ -477,11 +510,17 @@ function M:poll_replace()
       if old_slot~=nil then self:set_slot_hint(t,old_idx,old_slot) end
     end)
   end
-  if p.use_browser and r.GetToggleCommandStateEx then
-    local open=r.GetToggleCommandStateEx(0,40271)==1
-    if open then p.seen_open=true elseif p.seen_open then self.pending_replace=nil end
-  end
+  if self:browser_closed(p) then self.pending_replace=nil end
   return false
+end
+-- A pending add/replace is abandoned once the browser it opened has been seen open and then closed (or hidden).
+function M:browser_closed(p)
+  local r=self.r;local open
+  if p.tk then open=self:tk_visible(p.tk)
+  elseif p.use_browser and r.GetToggleCommandStateEx then open=r.GetToggleCommandStateEx(0,40271)==1
+  else return false end
+  if open then p.seen_open=true;return false end
+  return p.seen_open
 end
 -- Add FX into a specific empty slot when REAPER's empty FX slots option is enabled.
 function M:fx_add_at_slot_start(token,target_slot)
@@ -493,7 +532,7 @@ function M:fx_add_at_slot_start(token,target_slot)
   local t=token.track;local count=r.TrackFX_GetCount(t);local guids={}
   for i=0,count-1 do local g=r.TrackFX_GetFXGUID(t,i);if g then guids[g]=true end end
   self.pending_add={token=token,target_slot=math.floor(target_slot),prev_count=count,prev_guids=guids,
-    use_browser=why~='chain',seen_open=false,started=r.time_precise and r.time_precise() or 0}
+    use_browser=why==nil,tk=why~='chain' and why or nil,seen_open=false,started=r.time_precise and r.time_precise() or 0}
   return true
 end
 function M:poll_add()
@@ -520,10 +559,7 @@ function M:poll_add()
     end
     return true
   end
-  if p.use_browser and r.GetToggleCommandStateEx then
-    local open=r.GetToggleCommandStateEx(0,40271)==1
-    if open then p.seen_open=true elseif p.seen_open then self.pending_add=nil end
-  end
+  if self:browser_closed(p) then self.pending_add=nil end
   return false
 end
 -- REAPER only exposes its routing window for the last-touched track; refuse rather than open another track's.

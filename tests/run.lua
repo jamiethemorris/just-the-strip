@@ -2991,10 +2991,10 @@ test('Freeze: Smart-freeze choice is remembered in ExtState, shown in the Inspec
   local App=dofile('inspector/app.lua');ftc_host(h);h.theme_file=REAPERTIPS
   local app=App.new(h,g);assert(app:start())
   eq(app.view.options.smart_freeze,false);eq(h.ext['ReaperInspector/smart_freeze'],nil)
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|Close inspector',1,true),'unchecked entry in the Inspector menu')
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|#Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Close inspector',1,true),'unchecked entry in the Inspector menu')
   g.menu=6;app:menu();eq(app.view.options.smart_freeze,true);eq(h.ext['ReaperInspector/smart_freeze'],'1')
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Use FTC Smart-freeze|Close inspector',1,true),'checked entry')
-  g.menu=7;app:menu();assert(app.closed,'Close inspector moved to entry 7')
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Use FTC Smart-freeze|#Add FX',1,true),'checked entry')
+  g.menu=9;app:menu();assert(app.closed,'Close inspector is entry 9')
   -- restart: loaded from ExtState; the button's own menu toggles it back through the app's callback
   local again=App.new(h,g);assert(again:start());eq(again.view.options.smart_freeze,true)
   again.view.options.set_smart_freeze(false);eq(again.view.options.smart_freeze,false);eq(h.ext['ReaperInspector/smart_freeze'],'0')
@@ -3007,6 +3007,65 @@ test('Freeze: Smart-freeze choice is remembered in ExtState, shown in the Inspec
   g.menu=n;g.mouse_cap=2;third:frame();g.mouse_cap=0;third:frame()
   eq(third.view.options.smart_freeze,true);eq(h.ext['ReaperInspector/smart_freeze'],'1')
   third:stop();eq(#h.writes,0);eq(h.selected,h.a)
+end)
+
+-- A fake resource folder whose reaper-kb.ini names TK FX Browser and/or its Mini edition (plus TK's helper actions as decoys).
+local function tk_host(h,main,mini)
+  local dir=h.cache..'/tk-reaper'
+  assert(os.execute('mkdir -p "'..dir..'"'))
+  local f=assert(io.open(dir..'/reaper-kb.ini','wb'))
+  f:write('SCR 4 0 RS91b4ebc04851e852213217e8b9a4691304730009 "Custom: TK_FX_BROWSER_TOGGLE_VISIBILITY.lua" "TK Scripts/FX/TK_FX_BROWSER_TOGGLE_VISIBILITY.lua"\r\n')
+  f:write('SCR 4 0 RS4f95a38ae4ed25e12f5e0672dd272ae18c88e6ca "Custom: TK_FX_BROWSER_Mini_TOGGLE_VISIBILITY.lua" "TK Scripts/FX/TK_FX_BROWSER_Mini_TOGGLE_VISIBILITY.lua"\r\n')
+  if mini then f:write('SCR 4 0 RS34da29838dc81d4f746fb5d5f78dbcd528fdccd6 "Custom: TK_FX_BROWSER Mini.lua" "TK Scripts/FX/TK_FX_BROWSER Mini.lua"\r\n') end
+  if main then f:write('SCR 4 0 RSf7ad518475afabaca1169de44f70a95c8f933ddc "Custom: TK_FX_BROWSER.lua" "TK Scripts/FX/TK_FX_BROWSER.lua"\r\n') end
+  f:close()
+  h.GetResourcePath=function() return dir end
+  local map={['_RSf7ad518475afabaca1169de44f70a95c8f933ddc']=56001,['_RS34da29838dc81d4f746fb5d5f78dbcd528fdccd6']=56002}
+  h.NamedCommandLookup=function(name) return map[name] or 0 end
+end
+
+test('TK FX Browser: Add FX and Replace FX use the chosen edition (start or show), else REAPER\'s browser; pending work ends when it is hidden', function()
+  local h=dofile('tests/synthetic.lua').host();local Model=dofile('inspector/model.lua');local m=Model.new(h)
+  tk_host(h,true,true);h.touched=h.a
+  assert(m:tk_installed('main') and m:tk_installed('mini') and not m:tk_installed('other'))
+  local s=m:snapshot()
+  -- Option off: REAPER's browser, and TK's state is never written
+  h.commands={};local ok,why=m:add_fx(s);assert(ok);eq(why,nil);eq(h.commands[1],40271);eq(h.ext['TK_FX_BROWSER/visibility'],nil)
+  -- Main chosen, not running (a stale saved "running" flag without a fresh heartbeat does not count): its action starts it
+  m.tk_fx_browser='main';h.ext['TK_FX_BROWSER/running']='true';h.ext['TK_FX_BROWSER/heartbeat']=tostring(h.clock-60)
+  h.commands={};ok,why=m:add_fx(s);assert(ok);eq(why,'main');eq(#h.commands,1);eq(h.commands[1],56001);eq(h.ext['TK_FX_BROWSER/visibility'],'visible')
+  -- Mini chosen, running and hidden: shown through its flag, no action run, and the main edition is left alone
+  m.tk_fx_browser='mini';h.ext['TK_FX_BROWSER/visibility']='hidden'
+  h.ext['TK_FX_BROWSER_MINI/running']='true';h.ext['TK_FX_BROWSER_MINI/heartbeat']=tostring(h.clock);h.ext['TK_FX_BROWSER_MINI/visibility']='hidden'
+  h.commands={};ok,why=m:add_fx(s);assert(ok);eq(why,'mini');eq(#h.commands,0)
+  eq(h.ext['TK_FX_BROWSER_MINI/visibility'],'visible');eq(h.ext['TK_FX_BROWSER/visibility'],'hidden')
+  -- Replace FX: the plug-in TK's browser appends takes the old one's place
+  local fx=s.fx[1];h.writes={};assert(m:fx_replace_start(s,fx));eq(m.pending_replace.tk,'mini');eq(#h.commands,0)
+  assert(not m:poll_replace());assert(m.pending_replace.seen_open)
+  h.fx[#h.fx+1]={guid='{TKNEW}',name='VST3: New',enabled=true};assert(m:poll_replace());eq(m.pending_replace,nil)
+  eq(h.writes[1][1],'fxcopy');eq(h.writes[2][4],'delete')
+  -- Replace FX abandoned: hiding the browser ends the wait, so a plug-in added later replaces nothing
+  h.fx={{guid='{FX1}',name='VSTi: Synth',enabled=true}};s=m:snapshot();assert(m:fx_replace_start(s,s.fx[1]));m:poll_replace()
+  h.ext['TK_FX_BROWSER_MINI/visibility']='hidden';m:poll_replace();eq(m.pending_replace,nil)
+  -- Not this track (TK adds to the first selected track), or the chosen edition is not installed: REAPER's browser
+  local out=m:output_snapshot(s,h.master);h.touched=h.master;h.commands={};ok,why=m:add_fx(out);assert(ok);eq(why,nil);eq(h.commands[1],40271)
+  eq(h.ext['TK_FX_BROWSER_MINI/visibility'],'hidden')
+  tk_host(h,true,false);h.ext['TK_FX_BROWSER_MINI/running']='false';h.touched=h.a
+  h.commands={};ok,why=m:add_fx(s);assert(ok);eq(why,nil);eq(h.commands[1],40271)
+end)
+
+test('TK FX Browser: the two Inspector menu entries are one remembered choice, greyed when that edition is not installed', function()
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  h.GetOS=function() return 'macOS-arm64' end
+  local App=dofile('inspector/app.lua');tk_host(h,true,false);h.theme_file=REAPERTIPS
+  local app=App.new(h,g);assert(app:start());eq(app.view.model.tk_fx_browser,nil)
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Close inspector',1,true))
+  g.menu=7;app:menu();eq(app.view.model.tk_fx_browser,'main');eq(h.ext['ReaperInspector/tk_fx_browser'],'main')
+  tk_host(h,true,true);g.menu=8;app:menu();eq(app.view.model.tk_fx_browser,'mini')
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|!Add FX with TK FX Browser Mini|Close inspector',1,true))
+  app:stop();local again=App.new(h,g);assert(again:start());eq(again.view.model.tk_fx_browser,'mini')
+  g.menu=8;again:menu();eq(again.view.model.tk_fx_browser,nil);eq(h.ext['ReaperInspector/tk_fx_browser'],'')
+  g.menu=9;again:menu();assert(again.closed)
 end)
 
 -- Pointer-driven rig for the drag tests: a 180 pt panel (inspected strip + output strip), three FX, mouse positions in points.
