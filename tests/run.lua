@@ -3361,6 +3361,25 @@ test('send tooltip: shows native TrackCtl_SetToolTip on send hover and live drag
   g.menu=0;R.mouse(sx,sy,2);assert(tips[#tips].fmt=='' or tips[#tips-1].fmt=='')
 end)
 
+test('tooltips: foreign tooltips are cleared while the pointer is on the strip; a hidden docked tab stays silent', function()
+  local R=drag_rig();local h,g,v=R.h,R.g,R.v
+  local tips={}
+  h.GetMousePosition=function() return 400,300 end
+  h.TrackCtl_SetToolTip=function(fmt) tips[#tips+1]=fmt end
+  -- on the strip but not on a send: cleared every frame, so another script's tooltip cannot linger
+  local x,y=R.center('fx1')
+  R.mouse(x,y,0);R.mouse(x,y,0);eq(#tips,2);eq(tips[1],'');eq(tips[2],'')
+  -- off the window: nothing of ours to clear, other windows' tooltips are left alone
+  R.mouse(-50,y,0);eq(#tips,2)
+  -- hidden behind another docker tab (supported, not visible): no send tooltip, no clearing of the visible tab's own
+  local sx,sy=R.center('send1')
+  g.flags=1;R.mouse(sx,sy,0);R.mouse(x,y,0);eq(#tips,2)
+  -- visible again: the send tooltip is back
+  g.flags=1|4;R.mouse(sx,sy,0);eq(#tips,3);assert(tips[3]:find('^Send: '))
+  -- hidden while a send tooltip is up: it is taken down once
+  g.flags=1;R.mouse(sx,sy,0);R.mouse(sx,sy,0);eq(#tips,4);eq(tips[4],'')
+end)
+
 test('pan right-click menu sets pan mode and pan law; interactions return keyboard focus to REAPER main window', function()
   local R=drag_rig();local h,g,v=R.h,R.g,R.v
   local main_hwnd={}

@@ -4764,10 +4764,14 @@ end
 function M:update_tooltip()
   local r=self.r
   if not r.TrackCtl_SetToolTip then return end
-  local d=self.drag;local send,vol,dragging
+  -- A docked Inspector hidden behind another tab still receives the pointer position: stay silent there.
+  local ok,flags=pcall(self.g.getchar,65536)
+  if ok and type(flags)=='number' and (flags&1)~=0 and (flags&4)==0 then self:clear_tooltip();return end
+  local d=self.drag;local send,vol,dragging,over
   if d and d.grab and d.grab.kind=='send' and d.moved then
     send,vol,dragging=d.grab.send,d.value or d.grab.send.volume,true
   elseif not d and self.mx>=0 and self.mx<=self.width and self.my>=0 and self.my<=self.height then
+    over=true
     for i=#self.order,1,-1 do
       local hit=self.order[i]
       if inside(hit,self.mx,self.my) then
@@ -4776,7 +4780,12 @@ function M:update_tooltip()
       end
     end
   end
-  if not send then self:clear_tooltip();return end
+  if not send then
+    -- Other scripts docked in the same docker (hidden tabs) hit-test this same area and raise their own tooltips
+    -- over the Inspector; while the pointer is on the strip, keep clearing so they cannot linger.
+    if over then self.tip_text=true end
+    self:clear_tooltip();return
+  end
   local v=db(vol or 0)
   local dbstr=v<=-150 and '-inf' or ('%.2fdB'):format(v)
   local tip

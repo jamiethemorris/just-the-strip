@@ -80,7 +80,7 @@ function M.gfx()
   g.loadimg=function(i,p) g.images[i]=p;return i end
   g.getpixel=function() return .2,.2,.2 end
   g.blit=function(...) g.blits[#g.blits+1]={...} end
-  g.getchar=function() return g.key end
+  g.getchar=function(c) if c==65536 then return g.flags or 0 end;return g.key end
   g.measurestr=function(s) return #s*10,20 end
   g.init=function(_,w,h,d) g.w=w*2;g.h=h*2;g.dockstate=d or 0;g.initialized=true end
   g.dock=function(d) if d>=0 then g.dockstate=d end;return g.dockstate,100,100,g.w/2,g.h/2 end
