@@ -5233,6 +5233,54 @@ test('Item Properties palette: Neptune, reARK, PhaseLab and CSIX take the strip\
   rgb_eq(pal({layout='generic',full_art=true,colors={mcp_fx_normal=ink,col_seltrack=seltrack}},{mcp_bg={31,36,42},mcp_fxlist_norm={51,51,51}}).bg,seltrack)
 end)
 
+test('send drag holds the pointer: nothing else lights up or is hit, a press seen late on a clickable slot waits to see which was meant, and js_ReaScriptAPI puts the pointer back', function()
+  local R=send_rig();local h,g,v=R.h,R.g,R.v;h.hw=false;h.touched=h.a;v:frame()
+  local x,y=R.center('send1');local map=v.mapping
+  local fx=v.hits.fx2;local fy=fx.y+fx.h/2;assert(fy<y)
+  -- dragged up over an insert: the strip's own pointer stays on the send (hover is drawn from it)
+  R.mouse(x,y,0);R.mouse(x,y,0);R.mouse(x,y,1);R.mouse(x,y-10,1)
+  R.mouse(x,fy,1)
+  eq(v.mx,x);eq(v.my+(v.top_h or 0),y);assert(v.drag and v.drag.moved)
+  assert(math.abs(R.vol.send-map.to_gain(map.to_position(.5)+(y-fy)/120))<1e-9,'the real pointer still sets the level')
+  R.release();eq(v.choice['{A}'],nil);assert(not h.commands)
+  -- still moving over the send, then seen down on an empty send slot: a drag if it goes on moving ...
+  R.vol.send=.5;v:frame()
+  local ax,ay=R.center('sendadd3');assert((ax-x)^2+(ay-(y+3))^2<48^2)
+  local w=#h.writes
+  h.clock=200;R.mouse(x,y+6,0);R.mouse(x,y+3,0);R.mouse(ax,ay,1)
+  assert(v.drag and v.drag.pending);assert(not h.commands,'not clicked on the press')
+  R.mouse(ax,ay+10,1);assert(#h.writes>w)
+  assert(math.abs(R.vol.send-map.to_gain(map.to_position(.5)-(ay+10-(y+3))/120))<1e-9,'the travel from where it was over the send')
+  R.release();assert(not h.commands)
+  -- ... and the click on that slot if it does not
+  R.vol.send=.5;v:frame();w=#h.writes
+  h.clock=210;R.mouse(x,y+6,0);R.mouse(x,y+3,0);R.mouse(ax,ay,1);R.release()
+  eq(h.commands[#h.commands],40293);eq(#h.writes,w)
+  -- with js_ReaScriptAPI the pointer is put back on the press point after each frame, and travel is counted from there
+  local moves,at={},{0,0}
+  h.JS_Mouse_SetPosition=function(sx,sy) moves[#moves+1]={sx,sy};at={sx,sy} end
+  h.GetMousePosition=function() return at[1],at[2] end
+  g.clienttoscreen=function(cx,cy) return cx+1000,cy+500 end
+  R.vol.send=.5;v:frame();h.clock=220
+  local function real() at={g.mouse_x+1000,g.mouse_y+500} end                     -- (the screen's pointer, where the window's is)
+  local function go(px,py) g.mouse_x,g.mouse_y,g.mouse_cap=px*v.scale,py*v.scale,1;real();v:frame() end
+  R.mouse(x,y,0);R.mouse(x,y,0);R.mouse(x,y,1);go(x,y-12)
+  eq(#moves,1);eq(moves[1][1],math.floor(x*v.scale+1000+.5));eq(moves[1][2],math.floor(y*v.scale+500+.5))
+  local one=map.to_gain(map.to_position(.5)+12/120);assert(math.abs(R.vol.send-one)<1e-9)
+  R.mouse(x,y,1);assert(math.abs(R.vol.send-one)<1e-9,'back on the press point: no travel');eq(#moves,1)
+  go(x,y-12);go(x,y-12)                                                           -- the same step every frame: each one counts
+  assert(math.abs(R.vol.send-map.to_gain(map.to_position(.5)+36/120))<1e-9);eq(#moves,3);R.release()
+  -- a pointer that does not go where it is put is left free: travel is then counted from where it really is
+  h.JS_Mouse_SetPosition=function(sx,sy) moves[#moves+1]={sx,sy} end
+  R.vol.send=.5;v:frame();h.clock=230
+  R.mouse(x,y,0);R.mouse(x,y,0);R.mouse(x,y,1);go(x,y-12);go(x,y-12);go(x,y-18)
+  eq(#moves,4);assert(math.abs(R.vol.send-map.to_gain(map.to_position(.5)+18/120))<1e-9);R.release()
+  -- nor is it moved at all when the window and the screen disagree about where it is
+  at={-50,-50};R.vol.send=.5;v:frame();h.clock=240
+  R.mouse(x,y,0);R.mouse(x,y,0);R.mouse(x,y,1);R.mouse(x,y-12,1);R.mouse(x,y-18,1)
+  eq(#moves,4);assert(math.abs(R.vol.send-map.to_gain(map.to_position(.5)+18/120))<1e-9);R.release()
+end)
+
 for _, t in ipairs(tests) do
   local ok, err = xpcall(t[2], debug.traceback)
   if ok then passed = passed + 1; print('PASS '..t[1]) else print('FAIL '..t[1]..'\n'..err) end

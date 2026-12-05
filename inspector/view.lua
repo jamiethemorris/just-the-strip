@@ -4449,8 +4449,13 @@ function M:strip(s,W,H)
     else self:sprite(art,hover and 1 or 0,lx,y,W-3-lx,row) end
     if fx then
       local c=fx.offline and col('mcp_fx_offlined',{156,58,58}) or fx.enabled and col('mcp_fx_normal',{216,216,216}) or col('mcp_fx_bypassed',{160,126,59})
-      local left=nv and 1 or md and 4 or cx and 3 or fm and (ix and 4 or 5) or hz and 1.5 or imp and 3 or ptl and 3 or rtl and 16 or rll and (d34 and 3 or 6) or bt and 9.5 -- these themes align insert names left, as their mixers do
-      self:text(fx.label or fx.name,left or 7.5,y+((nv or bt) and .5 or -.5),W-(left and left+5 or 19.5),row,c,'list',(left and (not rll or d34)) and 0 or 1) -- (Echolot centres them, margin .5)
+      local left=nv and 1 or md and 4 or cx and 5 or fm and (ix and 4 or 5) or hz and 1.5 or imp and 3 or ptl and 3 or rtl and 16 or rll and (d34 and 3 or 6) or bt and 9.5 -- these themes align insert names left, as their mixers do
+      -- A centred name is centred on its cell, which starts in from the strip's edge (the mixer's are, to the pixel).
+      local tx,tw=left or 7.5,W-(left and left+5 or 19.5)
+      if not left then
+        if inset then tx,tw=inset+7.5,W-2*inset-15 else tx,tw=lx+7.5,W-3-lx-15 end
+      end
+      self:text(fx.label or fx.name,tx,y+((nv or bt) and .5 or -.5),tw,row,c,'list',(left and (not rll or d34)) and 0 or 1) -- (Echolot centres them, margin .5)
       local fxhit=self:hit('fx'..i,0,y,W,row,function(cap)
         -- same modifiers as the mixer: Shift bypass, Alt delete, Cmd chain, Shift+Cmd offline, Alt+Shift(+Cmd) slot on selected (all) tracks
         local shift,cmd,alt=(cap&8)~=0,(cap&4)~=0,(cap&16)~=0
@@ -4894,7 +4899,36 @@ function M:grab_start(hit,double,cap)
   self.drag={grab=gr,hit=hit,token=gr.token,x=self.mx,y=self.my,cap=cap,mods=cap,double=double,ok=ok,moved=false,
     time=self.r.time_precise()}
   self.drag.on_knob=self:on_knob(hit)
-  if gr.kind=='send' then self.drag.pos=self.mapping.to_position(gr.send.volume);self.drag.last_y=self.my end
+  if gr.kind=='send' then
+    -- The level's drag holds the pointer, as the mixer's knob does: `pin` is where it was pressed (window coordinates).
+    local top=self.top_h or 0
+    self.drag.pos=self.mapping.to_position(gr.send.volume)
+    self.drag.pin={x=self.mx,y=self.my+top};self.drag.last_y=self.my+top
+  end
+end
+-- While a send's level is dragged the pointer belongs to that drag alone. With js_ReaScriptAPI installed it is put back
+-- where it was pressed after every frame, so it never leaves the row (and the level can travel any distance); without
+-- it the pointer moves freely but the strip keeps treating it as resting on the row, so nothing else lights up under it.
+function M:send_capture()
+  local d=self.drag
+  return d and d.grab and d.grab.kind=='send' and d.moved and d or nil
+end
+function M:pin_pointer(d,y)
+  local r,g=self.r,self.g
+  if d.free or not (r.JS_Mouse_SetPosition and r.GetMousePosition and g.clienttoscreen) or y==d.pin.y then return end
+  if not d.checked then -- once: the window's own idea of where the pointer is must agree with the screen's, or it is left alone
+    local cx,cy=g.clienttoscreen(g.mouse_x or 0,g.mouse_y or 0)
+    local mx,my=r.GetMousePosition()
+    d.checked=true
+    if not (cx and mx) or math.abs(cx-mx)>2 or math.abs(cy-my)>2 then d.free=true;return end
+  end
+  local sx,sy=g.clienttoscreen(d.pin.x*self.scale,d.pin.y*self.scale)
+  if not sx then return end
+  sx,sy=math.floor(sx+.5),math.floor(sy+.5)
+  r.JS_Mouse_SetPosition(sx,sy)
+  -- Travel is counted from the press point only once the pointer is seen there; if it is not, it is left free.
+  local nx,ny=r.GetMousePosition()
+  if nx and math.abs(nx-sx)<=1 and math.abs(ny-sy)<=1 then d.last_y=d.pin.y else d.free=true end
 end
 -- Which FX rack (inspected or output strip) the pointer is over, and the slot/position a drop there would land at.
 function M:fx_target()
@@ -4933,7 +4967,9 @@ function M:grab_update(d,cap,released)
   end
   if not d.undo then d.undo=self.model:begin_drag(gr.token,'send volume') end
   local fine=(d.mods&8)~=0 and .1 or 1
-  local dy=d.last_y-self.my;d.last_y=self.my
+  local y=self.ptr_y or self.my+(self.top_h or 0) -- the real pointer (the strip's own is held on the row)
+  local dy=d.last_y-y;d.last_y=y
+  if not released then self:pin_pointer(d,y) end
   if dy~=0 then
     d.pos=clamp(d.pos+dy/SEND_TRAVEL*fine,0,1)
     d.value=self.mapping.to_gain(d.pos)
@@ -4948,6 +4984,10 @@ function M:grab_finish(d)
     if gr.kind=='fx' and t and self.model:valid(t.snap) then
       self.model:fx_move(gr.token,gr.fx,t.snap,t.slot,d.copy,t.target_slot,t.insert_slot)
     end
+  elseif d.pending then -- no drag came of it: the click on what was under the pointer
+    local h=d.instead
+    if h and d.instead_double and h.double then self.last_click=nil;self.keep_focus=true;h.double()
+    elseif h and h.action then h.action(d.cap) end
   elseif gr.kind=='send' and (d.cap&(4|8|16))==0 and self.r.time_precise()-d.time>SEND_HOLD then
     self.last_click=nil -- pressed, held and let go without moving: a drag that was not made, not a click
   elseif d.on_knob and (d.cap&(4|8|16))==0 then
@@ -5078,14 +5118,28 @@ function M:input(s)
     -- pointer was at rest on a fader, a pan or a send's level in the frames before and is now a short way off, the press
     -- belongs to that control, from where the pointer rested. (A pointer on its way to click something else was not at rest.)
     local now_x,now_y=self.mx,self.my
-    local rest=self.rest
-    if rest and rest.frames>=1 and (rest.x~=now_x or rest.y~=now_y) and (rest.x-now_x)^2+(rest.y-now_y)^2<=PRESS_REACH^2 then
+    -- A pointer that was still moving the frame before, over a send, and is now on something that is only clicked (or on
+    -- nothing): which was meant shows in what happens next. The press is kept as the send's; if the pointer goes on
+    -- moving it is that send's drag, and if the button is let go without moving, the click on what is under it.
+    local rest,pending=self.rest
+    if rest and (rest.x~=now_x or rest.y~=now_y) and (rest.x-now_x)^2+(rest.y-now_y)^2<=PRESS_REACH^2 then
       self.mx,self.my=rest.x,rest.y
       local before=target()
-      local draggable=before and before~=hit and ((before.kind and before.token) or (before.grab and before.grab.kind=='send'))
-      if draggable then hit=before else self.mx,self.my=now_x,now_y end
+      local send=before and before.grab and before.grab.kind=='send'
+      local draggable=before and before~=hit and ((before.kind and before.token) or send)
+      local clicked=not hit or not ((hit.kind and hit.token) or hit.grab or hit.item_drag)
+      if draggable and rest.frames>=1 then hit=before
+      elseif draggable and send and clicked and (cap&16)==0 then pending=before
+      else self.mx,self.my=now_x,now_y end
     end
-    if hit then
+    if pending then
+      local id=hit and hit.id;local now=self.r.time_precise();local last=self.last_click
+      local double=hit and last and last.id==id and last.knob==false and now-last.time<.35
+      self.last_click=hit and {id=id,time=now,knob=false} or nil
+      self:grab_start(pending,false,cap)
+      local d=self.drag
+      d.x,d.y=now_x,now_y;d.pending=true;d.instead=hit;d.instead_double=double
+    elseif hit then
       local id=hit.id;local now=self.r.time_precise()
       -- two clicks make a double-click only on the same part of a send row: its knob, or its name
       local knob=self:on_knob(hit);local last=self.last_click
@@ -5159,7 +5213,8 @@ function M:input(s)
   self.prev_cap=cap
   -- where the pointer is, and for how many frames it has been there
   local rest=self.rest
-  if rest and rest.x==self.mx and rest.y==self.my then rest.frames=rest.frames+1
+  if self.ptr_y then self.rest=nil -- (held on a send's row: not where the pointer really is)
+  elseif rest and rest.x==self.mx and rest.y==self.my then rest.frames=rest.frames+1
   else self.rest={x=self.mx,y=self.my,frames=0} end
 end
 function M:frame()
@@ -5178,6 +5233,8 @@ function M:frame()
   end
   self.width=g.w/self.scale;self.height=g.h/self.scale
   self.mx=(g.mouse_x or 0)/self.scale;self.my=(g.mouse_y or 0)/self.scale
+  local held=self:send_capture();self.ptr_y=nil
+  if held then self.ptr_y=self.my;self.mx,self.my=held.pin.x,held.pin.y end
   local full=self.theme and self.theme.layout=='generic' and (self.options.full_theme_artwork==true or self.theme.full_art==true)
   if self.theme and (not self.bitmaps or self.bitmaps.density~=density or self.bitmaps.theme~=self.theme or self.bitmaps.full_artwork~=full) then
     if self.bitmaps then self.bitmaps:clear() end
