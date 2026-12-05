@@ -5,6 +5,14 @@ function M:context()
   local t=r.GetSelectedTrack2(p,0,false)
   if t and not r.ValidatePtr2(p,t,'MediaTrack*') then t=nil end
   local guid=t and r.GetTrackGUID(t) or nil
+  if t then self.last={project=p,track=t,guid=guid} end
+  -- Optional: with no track selected, keep showing the last one that was. self.held marks that state, in which
+  -- anything REAPER does to "the selected tracks" (freeze, slot actions) would miss the track on show.
+  self.held=false
+  if not t and self.keep_last then
+    t,guid=self:last_track(p)
+    self.held=t~=nil
+  end
   if p~=self.project or t~=self.track or guid~=self.guid then
     self.project,self.track,self.guid=p,t,guid;self.epoch=self.epoch+1
   end
@@ -36,9 +44,19 @@ function M:is_track(project,track)
   local ok,valid=pcall(self.r.ValidatePtr2,project,track,'MediaTrack*')
   return ok and valid==true
 end
+-- The remembered track, only while it still exists in this project as the same track.
+function M:last_track(p)
+  local last=self.last
+  if not last or last.project~=p then return nil end
+  if not self:is_track(p,last.track) or self.r.GetTrackGUID(last.track)~=last.guid then
+    self.last=nil;return nil
+  end
+  return last.track,last.guid
+end
 function M:snapshot()
   local p,t,guid=self:context();if not t then return nil end
-  return self:read(p,t,guid)
+  local s=self:read(p,t,guid)
+  s.held=self.held;return s
 end
 -- Snapshot of the track an inspected track feeds (master, parent folder or a send destination).
 -- It is only valid while its owner is still the inspected track and the destination still exists.
@@ -233,6 +251,7 @@ local FREEZE={unfreeze=41644,stereo=41223,mono=40901,multi=40877}
 function M:freeze_track(token,mode)
   local r=self.r
   if not token or token.master or token.owner or not r.Main_OnCommandEx or not self:verify(token) then return false end
+  if self.held then return false,'select' end -- REAPER freezes the selected tracks, and this one is not selected
   local cmd,note=FREEZE[mode],nil
   if mode=='smart' then
     cmd=self:ftc_command('tracks')
@@ -394,7 +413,7 @@ function M:scope(token,all)
   return out
 end
 function M:fx_slot_bypass(token,fx,all)
-  if not self:fx_ok(token,fx) then return false end
+  if not self:fx_ok(token,fx) or (not all and self.held) then return false end
   local r=self.r;local on=not r.TrackFX_GetEnabled(token.track,fx.index)
   local slotted=self:fx_empty_slots_state() and r.TrackFX_GetNamedConfigParm~=nil
   local slot=slotted and (fx.slot or self:fx_slot(token.track,fx.index)) or nil
@@ -415,7 +434,7 @@ function M:fx_slot_bypass(token,fx,all)
   end)
 end
 function M:send_slot_mute(token,send,all)
-  if not self:send_ok(token,send) then return false end
+  if not self:send_ok(token,send) or (not all and self.held) then return false end
   local r=self.r;local mute=send.mute and 0 or 1
   return self:edit(token,'mute send slot',function()
     for _,t in ipairs(self:scope(token,all)) do if r.GetTrackNumSends(t,0)>send.index then r.SetTrackSendInfo_Value(t,0,send.index,'B_MUTE',mute) end end

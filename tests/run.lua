@@ -135,11 +135,11 @@ test('application startup/receipt/duplicate/stop never edits projects or selects
   -- Escape closes only when the menu option is on (off by default); the choice is remembered.
   local restarted=App.new(h,g);assert(restarted:start());g.key=27;assert(restarted:frame(),'Escape is ignored by default');eq(#h.writes,0)
   g.key=0;g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|Escape closes Just the Strip|Close Just the Strip',1,true))
-  g.menu=11;restarted:menu();eq(h.ext['JustTheStrip/escape_closes'],'1')
+  g.menu=12;restarted:menu();eq(h.ext['JustTheStrip/escape_closes'],'1')
   g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|!Escape closes Just the Strip|Close Just the Strip',1,true))
   g.key=27;assert(not restarted:frame());assert(restarted.closed)
   local kept=App.new(h,g);g.key=0;assert(kept:start());assert(kept:frame());g.key=27;assert(not kept:frame(),'remembered across restarts')
-  local off=App.new(h,g);g.key=0;assert(off:start());g.menu=11;off:menu();eq(h.ext['JustTheStrip/escape_closes'],'0');g.key=27;assert(off:frame());g.key=0;off:stop();eq(#h.writes,0)
+  local off=App.new(h,g);g.key=0;assert(off:start());g.menu=12;off:menu();eq(h.ext['JustTheStrip/escape_closes'],'0');g.key=27;assert(off:frame());g.key=0;off:stop();eq(#h.writes,0)
 end)
 
 test('settings saved under the pre-rename ReaperInspector section are carried over once and never revived', function()
@@ -170,7 +170,7 @@ test('settings saved under the pre-rename ReaperInspector section are carried ov
   -- Clearing a carried-over choice under the new name stays cleared across restarts.
   g.menu=6;app:menu();eq(app.following,true);eq(h.ext['JustTheStrip/theme_choice'],'')
   g.menu=10;app:menu();eq(app.view.model.tk_fx_browser,nil);eq(h.ext['JustTheStrip/tk_fx_browser'],'')
-  g.menu=11;app:menu();eq(h.ext['JustTheStrip/escape_closes'],'0')
+  g.menu=12;app:menu();eq(h.ext['JustTheStrip/escape_closes'],'0')
   app:stop()
   for _=1,2 do
     local again=App.new(h,g);assert(again:start())
@@ -3074,10 +3074,10 @@ test('Freeze: Smart-freeze choice is remembered in ExtState, shown in the Inspec
   local App=dofile('inspector/app.lua');ftc_host(h);h.theme_file=REAPERTIPS
   local app=App.new(h,g);assert(app:start())
   eq(app.view.options.smart_freeze,false);eq(h.ext['JustTheStrip/smart_freeze'],nil)
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|#Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Escape closes Just the Strip|Close Just the Strip',1,true),'unchecked entry in the Inspector menu')
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|#Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Keep showing the last track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true),'unchecked entry in the Inspector menu')
   g.menu=8;app:menu();eq(app.view.options.smart_freeze,true);eq(h.ext['JustTheStrip/smart_freeze'],'1')
   g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Use FTC Smart-freeze|#Add FX',1,true),'checked entry')
-  g.menu=12;app:menu();assert(app.closed,'Close Just the Strip is entry 12')
+  g.menu=13;app:menu();assert(app.closed,'Close Just the Strip is entry 13')
   -- restart: loaded from ExtState; the button's own menu toggles it back through the app's callback
   local again=App.new(h,g);assert(again:start());eq(again.view.options.smart_freeze,true)
   again.view.options.set_smart_freeze(false);eq(again.view.options.smart_freeze,false);eq(h.ext['JustTheStrip/smart_freeze'],'0')
@@ -3142,13 +3142,13 @@ test('TK FX Browser: the two Inspector menu entries are one remembered choice, g
   h.GetOS=function() return 'macOS-arm64' end
   local App=dofile('inspector/app.lua');tk_host(h,true,false);h.theme_file=REAPERTIPS
   local app=App.new(h,g);assert(app:start());eq(app.view.model.tk_fx_browser,nil)
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Escape closes Just the Strip|Close Just the Strip',1,true))
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Keep showing the last track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true))
   g.menu=9;app:menu();eq(app.view.model.tk_fx_browser,'main');eq(h.ext['JustTheStrip/tk_fx_browser'],'main')
   tk_host(h,true,true);g.menu=10;app:menu();eq(app.view.model.tk_fx_browser,'mini')
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|!Add FX with TK FX Browser Mini|Escape closes Just the Strip|Close Just the Strip',1,true))
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|!Add FX with TK FX Browser Mini|Keep showing the last track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true))
   app:stop();local again=App.new(h,g);assert(again:start());eq(again.view.model.tk_fx_browser,'mini')
   g.menu=10;again:menu();eq(again.view.model.tk_fx_browser,nil);eq(h.ext['JustTheStrip/tk_fx_browser'],'')
-  g.menu=12;again:menu();assert(again.closed)
+  g.menu=13;again:menu();assert(again.closed)
 end)
 
 -- Pointer-driven rig for the drag tests: a 180 pt panel (inspected strip + output strip), three FX, mouse positions in points.
@@ -4095,6 +4095,63 @@ test('Every strip layout translates direct graphics calls exactly once below Ite
       end
     end
   end
+end)
+
+test('keep last track: off by default; when on, an unselected track stays on show, guarded, and is dropped once it is gone', function()
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  local Model=dofile('inspector/model.lua');local m=Model.new(h)
+  -- Off (the default): nothing selected shows nothing, exactly as before
+  local s=m:snapshot();eq(s.guid,'{A}');eq(s.held,false);h.selected=nil;eq(m:snapshot(),nil)
+  -- On: the last selected track stays, the same token keeps working for direct edits, and a new selection takes over
+  m.keep_last=true;h.selected=h.a;s=m:snapshot();eq(s.held,false)
+  h.selected=nil;local k=m:snapshot();eq(k.guid,'{A}');eq(k.held,true);assert(m:valid(s) and m:valid(k))
+  assert(m:set(k,'B_MUTE',1));eq(h.a.values.B_MUTE,1);eq(h.open,0)
+  -- REAPER's selected-track actions would miss it: freeze is refused with a reason, "selected tracks" slot actions do nothing
+  h.commands={};local ok,why=m:freeze_track(k,'stereo');eq(ok,false);eq(why,'select');eq(#h.commands,0)
+  ok,why=m:freeze_track(s,'unfreeze');eq(ok,false);eq(why,'select');eq(#h.commands,0) -- an older token of the same track too
+  local undos=#h.undos
+  assert(not m:fx_slot_bypass(k,k.fx[1],false));assert(not m:send_slot_mute(k,k.sends[1],false));eq(#h.undos,undos);eq(h.fx[1].enabled,true)
+  assert(m:fx_slot_bypass(k,k.fx[1],true));eq(h.fx[1].enabled,false) -- "all tracks" does not depend on the selection
+  h.selected=h.b;local b=m:snapshot();eq(b.guid,'{B}');eq(b.held,false);assert(not m:valid(k))
+  h.selected=nil;eq(m:snapshot().guid,'{B}')
+  -- Another project tab: nothing of this one is shown there; coming back, the track is on show again
+  local p1,p2=h.project,{};h.project=p2;eq(m:snapshot(),nil);h.project=p1;eq(m:snapshot().guid,'{B}')
+  -- Deleted: back to "Select a track", and it does not return if the pointer becomes valid again
+  local held=m:snapshot();h.b.valid=false;eq(m:snapshot(),nil);assert(not m:valid(held));h.b.valid=true;eq(m:snapshot(),nil)
+  -- Same pointer, different track (GUID changed): not shown either
+  h.selected=h.a;m:snapshot();h.selected=nil;h.a.guid='{A2}';eq(m:snapshot(),nil);h.a.guid='{A}'
+  -- Turned off while holding: nothing shown, and the held token is dead
+  h.selected=h.a;m:snapshot();h.selected=nil;held=m:snapshot();assert(held);m.keep_last=false;eq(m:snapshot(),nil);assert(not m:valid(held))
+
+  -- The view: drawn as an unselected strip, Freeze explains itself, "selected tracks" entries are greyed
+  h=fake.host();g=fake.gfx();h.GetOS=function() return 'macOS-arm64' end
+  local Theme=dofile('inspector/theme.lua')
+  local theme=assert(Theme.resolve(os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/Default_7.0.ReaperThemeZip',
+    {cache=h.cache..'/freezec',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}))
+  local v=dofile('inspector/view.lua').new(h,g,Model.new(h),theme,{output_strip=false});v.model.keep_last=true
+  local function press(id,cap)
+    local hit=assert(v.hits[id],id);g.mouse_x=(hit.x+hit.w/2)*v.scale;g.mouse_y=(hit.y+hit.h/2)*v.scale
+    g.mouse_cap=cap;v:frame();g.mouse_cap=0;v:frame()
+  end
+  local function drawn(text) for _,c in ipairs(g.calls) do if c[1]=='drawstr' and c[2]==text then return true end end return false end
+  v:frame();h.selected=nil;g.calls={};v:frame();assert(not drawn('Select a track'));assert(v.snapshot and v.snapshot.held)
+  h.commands={};press('freeze',1);eq(#h.commands,0);assert(v.root.notice and v.root.notice.text:find('Select this track'),'freeze says why it did nothing')
+  g.menu=0;press('fx1',2);assert(g.menus[#g.menus]:find('|#Bypass FX slot for selected tracks|Bypass FX slot for all tracks',1,true))
+  press('send1',2);assert(g.menus[#g.menus]:find('|#Mute send slot for selected tracks|Mute send slot for all tracks',1,true))
+  h.selected=h.a;v:frame();press('fx1',2);assert(g.menus[#g.menus]:find('|Bypass FX slot for selected tracks|',1,true))
+  eq(#h.undos,0)
+
+  -- The app: unticked menu entry, remembered across a restart
+  h=fake.host();g=fake.gfx();local App=dofile('inspector/app.lua');local app=App.new(h,g);assert(app:start())
+  eq(app.view.model.keep_last,false);h.selected=nil;app:frame();eq(app.view.snapshot,nil)
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Keep showing the last track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true))
+  g.menu=11;app:menu();eq(app.view.model.keep_last,true);eq(h.ext['JustTheStrip/keep_last_track'],'1')
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Keep showing the last track when none is selected|',1,true))
+  h.selected=h.a;app:frame();h.selected=nil;app:frame();eq(app.view.snapshot.guid,'{A}');eq(h.ext['JustTheStrip/current_track_guid'],'{A}')
+  app:stop()
+  local again=App.new(h,g);assert(again:start());eq(again.view.model.keep_last,true)
+  g.menu=11;again:menu();eq(again.view.model.keep_last,false);eq(h.ext['JustTheStrip/keep_last_track'],'0');again:stop()
+  eq(#h.writes,0)
 end)
 
 for _, t in ipairs(tests) do

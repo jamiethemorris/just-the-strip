@@ -57,16 +57,19 @@ function M:output_menu(s)
 end
 -- The Freeze control of the inspected track's strip. A left click toggles (freeze, or unfreeze when already frozen); a right
 -- click opens the choices. REAPER's freeze actions work on the selected tracks, and the model refuses a stale target.
-function M:freeze_click(s)
-  local m=self.model
-  if (s.freeze or 0)>0 then m:freeze_track(s,'unfreeze');return end
-  local ok,note=m:freeze_track(s,self.root.options.smart_freeze and 'smart' or 'stereo')
+function M:freeze(s,mode)
+  local ok,note=self.model:freeze_track(s,mode)
   if ok and note=='fallback' then self:note('FTC Smart-freeze is not installed: froze to stereo') end
+  if not ok and note=='select' then self:note('Select this track in REAPER to freeze or unfreeze it') end
+end
+function M:freeze_click(s)
+  if (s.freeze or 0)>0 then self:freeze(s,'unfreeze');return end
+  self:freeze(s,self.root.options.smart_freeze and 'smart' or 'stereo')
 end
 function M:freeze_menu(s)
   local m=self.model;local root=self.root
   local frozen=(s.freeze or 0)>0;local ftc=m:ftc_command('tracks')~=nil
-  local function go(mode) return function() m:freeze_track(s,mode) end end
+  local function go(mode) return function() self:freeze(s,mode) end end
   local items={{'Freeze track to stereo',go('stereo')},{'Freeze track to mono',go('mono')},{'Freeze track to multichannel',go('multi')},{''},
     {'Smart-freeze track (FTC)',ftc and go('smart') or nil}}
   if m:ftc_command('settings') then items[#items+1]={'Smart-freeze settings...',function() m:smart_freeze_settings() end} end
@@ -397,7 +400,8 @@ function M:fx_menu(s,fx,slot)
       if ok then m:fx_rename(s,fx,name) end
     end}
     items[#items+1]={''}
-    items[#items+1]={'Bypass FX slot for selected tracks',function() m:fx_slot_bypass(s,fx,false) end}
+    local held=(s.owner or s).held -- nothing is selected: greyed
+    items[#items+1]={'Bypass FX slot for selected tracks',not held and function() m:fx_slot_bypass(s,fx,false) end or nil}
     items[#items+1]={'Bypass FX slot for all tracks',function() m:fx_slot_bypass(s,fx,true) end}
   end
   if s.fx_empty_slots_avail then
@@ -426,7 +430,7 @@ function M:send_menu(s,send)
   if send then
     items={{'Mute send',track_send and function() m:send_edit(s,send,'mute') end,checked=send.mute==true},
       {'Remove send',track_send and function() m:send_edit(s,send,'remove') end},{''},
-      {'Mute send slot for selected tracks',track_send and function() m:send_slot_mute(s,send,false) end},
+      {'Mute send slot for selected tracks',track_send and not (s.owner or s).held and function() m:send_slot_mute(s,send,false) end},
       {'Mute send slot for all tracks',track_send and function() m:send_slot_mute(s,send,true) end},{''}}
   end
   items[#items+1]={'Show track routing window',function() self:show_routing(s) end}
@@ -4142,7 +4146,7 @@ function M:strip(s,W,H)
 
   -- FX and send racks
   local row=self.theme and self.theme.row_height or 17
-  local selected=not s.owner
+  local selected=not s.owner and not s.held
   local themed=bm and (stock6 or v3 or g80 or frx or md or cx or fm or nv or hz or imp or rtl or ptl or rll or ec or bt or bm.full_artwork)
   local srow=self.theme and self.theme.send_row_height or row -- 80gray's send rows are taller than its inserts
   if themed and not s.master and self.r.IsTrackSelected then selected=self.r.IsTrackSelected(s.track) end
