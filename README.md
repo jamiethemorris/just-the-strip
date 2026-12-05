@@ -35,6 +35,7 @@ Right-click empty panel space for Just the Strip's menu:
 - **Try full theme artwork (experimental):** for unrecognized themes, swaps the Default 7 fallback for a plain built-in strip dressed with more of that theme's own artwork. Control positions stay fixed, missing art falls back to drawn controls, and some images may not fit perfectly. Starts off each time you open Just the Strip.
 - **Use FTC Smart-freeze:** use FeedTheCat's Smart-freeze when freezing a track (if installed).
 - **Add FX with TK FX Browser** / **TK FX Browser Mini:** open TK FX browser instead of REAPER's built-in one when clicking an empty FX slot (greyed out if not installed).
+- **Show last selected track when none is selected:** off by default. When on, deselecting every track keeps the last selected one on screen (drawn as an unselected strip) instead of "Select a track". Its controls still work, but Freeze and the "for selected tracks" slot actions need the track selected in REAPER. It lets go if the track is deleted or you switch project tabs.
 - **Escape closes Just the Strip:** off by default so hitting Escape doesn't close the panel by accident.
 - **Close Just the Strip:** stops the script (you can also close the window or run the action again).
 

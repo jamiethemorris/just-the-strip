@@ -116,7 +116,7 @@ function M:menu()
   local keep=self.view.model.keep_last==true
   local model=self.view.model;local tk=model.tk_fx_browser
   local function mark(which) return tk==which and '!' or model:tk_installed(which) and '' or '#' end -- greyed when that browser is not installed
-  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock Just the Strip|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..mark('main')..'Add FX with TK FX Browser|'..mark('mini')..'Add FX with TK FX Browser Mini|'..(keep and '!' or '')..'Keep showing the last track when none is selected|'..(esc and '!' or '')..'Escape closes Just the Strip|Close Just the Strip')
+  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock Just the Strip|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..mark('main')..'Add FX with TK FX Browser|'..mark('mini')..'Add FX with TK FX Browser Mini|'..(keep and '!' or '')..'Show last selected track when none is selected|'..(esc and '!' or '')..'Escape closes Just the Strip|Close Just the Strip')
   if choice==1 then
     local nextdock=(d&1)~=0 and (d&(~1)) or (d|1)
     self.g.dock(nextdock);self:put('dock',nextdock,true);self.view.drag=nil

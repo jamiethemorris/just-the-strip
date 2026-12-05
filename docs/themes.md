@@ -47,7 +47,7 @@ The hand-made layouts are **theme-specific; there is no generic WALTER engine**.
 
 Theme-adjuster settings are not read: the panel uses the theme's default dim amounts, which matched the native mixer in testing.
 
-Colour follows the theme's rules for a selected track: a track with a custom colour gets that colour on the pan/input panel and number footer (dimmed by the theme amounts, with the theme's tinted track-name colour); a track without one gets the theme's neutral grey. Just the Strip always shows its track in the selected style, including the handle bar above the FX button and the white line above the number.
+Colour follows the theme's rules for a selected track: a track with a custom colour gets that colour on the pan/input panel and number footer (dimmed by the theme amounts, with the theme's tinted track-name colour); a track without one gets the theme's neutral grey. Just the Strip shows its track in the selected style (except a track kept on screen by **Show last selected track when none is selected**, which is drawn unselected), including the handle bar above the FX button and the white line above the number.
 
 On macOS `gfx.ext_retina` scales both the framebuffer and pointer coordinates. Just the Strip converts these to logical coordinates once and snaps every edge to a device pixel. On Windows/Linux Retina is only a bitmap density hint. Those non-macOS branches are synthetic-test coverage, not native-platform verification.
 

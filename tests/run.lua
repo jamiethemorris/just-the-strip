@@ -3074,7 +3074,7 @@ test('Freeze: Smart-freeze choice is remembered in ExtState, shown in the Inspec
   local App=dofile('inspector/app.lua');ftc_host(h);h.theme_file=REAPERTIPS
   local app=App.new(h,g);assert(app:start())
   eq(app.view.options.smart_freeze,false);eq(h.ext['JustTheStrip/smart_freeze'],nil)
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|#Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Keep showing the last track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true),'unchecked entry in the Inspector menu')
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|#Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Show last selected track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true),'unchecked entry in the Inspector menu')
   g.menu=8;app:menu();eq(app.view.options.smart_freeze,true);eq(h.ext['JustTheStrip/smart_freeze'],'1')
   g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Use FTC Smart-freeze|#Add FX',1,true),'checked entry')
   g.menu=13;app:menu();assert(app.closed,'Close Just the Strip is entry 13')
@@ -3142,10 +3142,10 @@ test('TK FX Browser: the two Inspector menu entries are one remembered choice, g
   h.GetOS=function() return 'macOS-arm64' end
   local App=dofile('inspector/app.lua');tk_host(h,true,false);h.theme_file=REAPERTIPS
   local app=App.new(h,g);assert(app:start());eq(app.view.model.tk_fx_browser,nil)
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Keep showing the last track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true))
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Show last selected track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true))
   g.menu=9;app:menu();eq(app.view.model.tk_fx_browser,'main');eq(h.ext['JustTheStrip/tk_fx_browser'],'main')
   tk_host(h,true,true);g.menu=10;app:menu();eq(app.view.model.tk_fx_browser,'mini')
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|!Add FX with TK FX Browser Mini|Keep showing the last track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true))
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|!Add FX with TK FX Browser Mini|Show last selected track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true))
   app:stop();local again=App.new(h,g);assert(again:start());eq(again.view.model.tk_fx_browser,'mini')
   g.menu=10;again:menu();eq(again.view.model.tk_fx_browser,nil);eq(h.ext['JustTheStrip/tk_fx_browser'],'')
   g.menu=13;again:menu();assert(again.closed)
@@ -4144,9 +4144,9 @@ test('keep last track: off by default; when on, an unselected track stays on sho
   -- The app: unticked menu entry, remembered across a restart
   h=fake.host();g=fake.gfx();local App=dofile('inspector/app.lua');local app=App.new(h,g);assert(app:start())
   eq(app.view.model.keep_last,false);h.selected=nil;app:frame();eq(app.view.snapshot,nil)
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Keep showing the last track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true))
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Show last selected track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true))
   g.menu=11;app:menu();eq(app.view.model.keep_last,true);eq(h.ext['JustTheStrip/keep_last_track'],'1')
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Keep showing the last track when none is selected|',1,true))
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Show last selected track when none is selected|',1,true))
   h.selected=h.a;app:frame();h.selected=nil;app:frame();eq(app.view.snapshot.guid,'{A}');eq(h.ext['JustTheStrip/current_track_guid'],'{A}')
   app:stop()
   local again=App.new(h,g);assert(again:start());eq(again.view.model.keep_last,true)
