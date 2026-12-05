@@ -74,6 +74,18 @@
         <source file="inspector/unzip.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.8.0/inspector/unzip.lua</source>
         <source file="inspector/view.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.8.0/inspector/view.lua</source>
       </version>
+      <version name="0.9.0" author="jamiethemorris" time="2026-12-04T23:00:00Z">
+        <changelog><![CDATA[Renamed to Just the Strip (with automatic one-time settings migration from ReaperInspector). Added collapsible Media Item Properties panel at the top of the strip (Item, Take, Pitch/Stretch, Source sections, graphical 7-shape fade dropdown with Low pass fade toggle, theme-matched rack styling), TK Theme Dark/Light and TK Theme Bit layouts, TK FX Browser / Mini integration, empty FX slots, FX and send drag-and-drop, Replace FX, send tooltips, pan right-click menu, stray tooltip cleanup, and an optional Escape-closes toggle.]]></changelog>
+        <source main="main">https://github.com/jamiethemorris/just-the-strip/raw/v0.9.0/Just%20the%20Strip.lua</source>
+        <source file="inspector/app.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.9.0/inspector/app.lua</source>
+        <source file="inspector/bitmaps.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.9.0/inspector/bitmaps.lua</source>
+        <source file="inspector/item_model.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.9.0/inspector/item_model.lua</source>
+        <source file="inspector/item_view.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.9.0/inspector/item_view.lua</source>
+        <source file="inspector/model.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.9.0/inspector/model.lua</source>
+        <source file="inspector/theme.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.9.0/inspector/theme.lua</source>
+        <source file="inspector/unzip.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.9.0/inspector/unzip.lua</source>
+        <source file="inspector/view.lua">https://github.com/jamiethemorris/just-the-strip/raw/v0.9.0/inspector/view.lua</source>
+      </version>
     </reapack>
   </category>
   <metadata>

@@ -1,6 +1,6 @@
 -- @description Just the Strip: theme-native track inspector for REAPER
 -- @author jamiethemorris
--- @version 0.8.0
+-- @version 0.9.0
 -- @provides
 --   inspector/app.lua
 --   inspector/bitmaps.lua
