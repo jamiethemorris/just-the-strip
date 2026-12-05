@@ -38,6 +38,10 @@ end
 function M:stop(status)
   if self.closed then return end
   self.closed=true
+  -- Undo notification failure must not prevent the other shutdown owners from being released.
+  local undo_ok,undo_error=true,nil
+  if self.view then undo_ok,undo_error=pcall(self.view.clear_drag,self.view) end
+  if not undo_ok then status='error' end
   self:finish_browser_picker()
   if self:owned() then
     self:receipt(status or 'stopped')
@@ -53,6 +57,11 @@ function M:stop(status)
   if self.view and self.view.clear_tooltip then self.view:clear_tooltip() end
   if self.view and self.view.bitmaps then self.view.bitmaps:clear() end
   self.g.quit()
+  if not undo_ok then
+    local message='Could not finalize drag undo: '..tostring(undo_error)
+    self:put('error',message)
+    if self.r.ShowConsoleMsg then self.r.ShowConsoleMsg('Just the Strip: '..message..'\n') end
+  end
 end
 function M:env()
   local r=self.r
@@ -63,7 +72,7 @@ end
 function M:apply(theme,path,err)
   if not theme then self.view.options.status=err;self:put('error',err);return false,err end
   if self.view.bitmaps then self.view.bitmaps:clear();self.view.bitmaps=nil end
-  self.theme=theme;self.theme_path=path;self.view.theme=theme;self.view.drag=nil
+  self.theme=theme;self.theme_path=path;self.view.theme=theme;self.view:clear_drag()
   self.view.options.status='';self:put('error','');return true
 end
 -- A theme chosen by hand is remembered and stays until "Follow REAPER's theme" is chosen again.
@@ -124,14 +133,14 @@ function M:menu()
   local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock Just the Strip|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..(model.custom_fx_browser and '!' or '')..'Use custom FX browser|'..picker..'|'..(model.custom_fx_browser_toggle and '!' or '')..'Use script toggle as running/closed (optional)|'..(keep and '!' or '')..'Show last selected track when none is selected|'..(esc and '!' or '')..'Escape closes Just the Strip|'..(model.gang and '!' or '')..'Edit all selected tracks together|Close Just the Strip')
   if choice==1 then
     local nextdock=(d&1)~=0 and (d&(~1)) or (d|1)
-    self.g.dock(nextdock);self:put('dock',nextdock,true);self.view.drag=nil
+    self.g.dock(nextdock);self:put('dock',nextdock,true);self.view:clear_drag()
   elseif choice==2 then self:set_output(not out)
   elseif choice==3 then self:set_show_item_props(not show_ip)
   elseif choice==4 then self:set_hide_item_props_empty(not hide_ip)
   elseif choice==5 then self:choose_theme()
   elseif choice==6 then self:follow()
   elseif choice==7 then
-    self.view.options.full_theme_artwork=not full;self.view.drag=nil
+    self.view.options.full_theme_artwork=not full;self.view:clear_drag()
     -- Swap between the borrowed look and the theme's own artwork; a recognised theme is left alone.
     local t=self.theme and (self.theme.borrowed or self.theme.layout=='generic' and not self.theme.full_art) and Theme.resolve(self.theme_path,self:env())
     if t then self:apply(t,self.theme_path);self:live_params() end
@@ -162,7 +171,7 @@ function M:set_keep_last_track(on)
 end
 -- Off unless chosen: an edit on the inspected strip then also reaches the other selected tracks, as in REAPER's mixer.
 function M:set_gang(on)
-  on=on==true;self.view.model.gang=on;self.view.drag=nil;self:put('gang_selected',on and '1' or '0',true)
+  on=on==true;self.view.model.gang=on;self.view:clear_drag();self:put('gang_selected',on and '1' or '0',true)
 end
 -- Off unless chosen: Escape is easy to hit by accident while the Inspector has keyboard focus.
 function M:set_escape_closes(on)

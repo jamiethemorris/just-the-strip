@@ -63,6 +63,10 @@ function M.host()
   h.SetMediaTrackInfo_Value=function(t,k,v) h.writes[#h.writes+1]={t,k,v}; t.values[k]=v;return true end
   h.Undo_BeginBlock2=function() h.open=(h.open or 0)+1 end
   h.Undo_EndBlock2=function(_,s) h.open=h.open-1;h.undos[#h.undos+1]=s end
+  h.Undo_OnStateChangeEx2=function(p,s,flags,track)
+    assert(p==h.project);assert(flags==1 and track==-1);assert((h.open or 0)==0)
+    h.open=h.open or 0;h.undos[#h.undos+1]=s
+  end
   h.TrackList_AdjustWindows=function() h.refresh=(h.refresh or 0)+1 end
   h.UpdateArrange=function() h.arrange=(h.arrange or 0)+1 end
   h.GetExtState=function(s,k) return h.ext[s..'/'..k] or '' end

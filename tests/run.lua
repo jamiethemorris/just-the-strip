@@ -3816,6 +3816,213 @@ local function send_rig(width)
   return R
 end
 
+test('continuous strip controls: each multi-frame drag is one undo, including ganged followers and the output strip', function()
+  for _,out in ipairs({false,true}) do
+    for _,case in ipairs({{'D_VOL',3},{'D_PAN',3},{'D_PAN',5},{'D_WIDTH',5},{'D_DUALPANL',6},{'D_DUALPANR',6}}) do
+      local R=drag_rig();local h,v,m=R.h,R.v,R.m;local key,mode=case[1],case[2]
+      local t=out and h.master or h.a
+      t.values.I_PANMODE=mode;t.values[key]=key=='D_VOL' and 1 or .2
+      h.b.values.I_PANMODE=mode;h.b.values[key]=key=='D_VOL' and .5 or -.2
+      h.CountSelectedTracks=function() return 2 end
+      h.GetSelectedTrack=function(_,i) return i==0 and h.a or h.b end
+      m.gang=true;v:frame()
+      local hit=assert(v.hits[(out and 'out:' or '')..key]);local x,y=hit.x+hit.w*.25,hit.y+hit.h/2
+      if key=='D_VOL' then y=hit.fader_y end
+      R.mouse(x,y,0);R.mouse(x,y,1)
+      R.mouse(x+4,y+8,1);R.mouse(x+8,y+16,1);R.mouse(x+12,y+24,1)
+      eq(#h.undos,0);eq(h.open or 0,0);assert(#h.writes>=3)
+      R.release();eq(#h.undos,1);eq(h.undos[1],'Just the Strip: '..key);eq(m.drag_edit,nil)
+      if out then eq(h.b.values[key],key=='D_VOL' and .5 or -.2)
+      elseif key=='D_VOL' then assert(math.abs(h.b.values[key]-.5*t.values[key])<1e-9)
+      else assert(math.abs(h.b.values[key]-(-.2+t.values[key]-.2))<1e-9) end
+      -- A separate drag, even of the same control, must not merge with its predecessor.
+      h.clock=h.clock+1;R.mouse(x,y,0);R.mouse(x,y,1);R.mouse(x+5,y+10,1);R.release()
+      eq(#h.undos,2);eq(m.drag_edit,nil)
+    end
+  end
+end)
+
+test('continuous undo: invalidated targets and right-click finish changed drags exactly once without more writes', function()
+  for _,kind in ipairs({'D_PAN','send','hw'}) do
+    local cases={'selection','guid','deleted','project','menu'}
+    cases[#cases+1]=kind=='D_PAN' and 'mode' or 'route'
+    for _,why in ipairs(cases) do
+      local R=send_rig();local h,v,m=R.h,R.v,R.m
+      h.a.values.I_PANMODE=3;v:frame()
+      local id=kind=='D_PAN' and kind or kind=='hw' and 'send1' or 'send2'
+      local hit=v.hits[id];local x,y=hit.x+hit.w*.25,hit.y+hit.h/2
+      R.mouse(x,y,0);R.mouse(x,y,1);R.mouse(x,y-10,1)
+      eq(#h.undos,0);local w=#h.writes
+      if why=='selection' then h.selected=h.b
+      elseif why=='guid' then h.a.guid='{REPLACED}'
+      elseif why=='deleted' then h.a.valid=false
+      elseif why=='mode' then h.a.values.I_PANMODE=6
+      elseif why=='route' then if kind=='hw' then h.hw=false else h.send.dest=h.master end
+      elseif why=='project' then
+        local old=h.project;h.project={}
+        h.EnumProjects=function(i) if i==-1 or i==0 then return h.project,'' elseif i==1 then return old,'' end end
+        h.Undo_OnStateChangeEx2=function(p,label,flags,track)
+          eq(p,old);eq(flags,1);eq(track,-1);eq(h.open or 0,0);h.undos[#h.undos+1]=label
+        end
+      end
+      R.mouse(x,y-20,why=='menu' and 3 or 1)
+      eq(v.drag,nil);eq(m.drag_edit,nil);eq(#h.undos,1);eq(#h.writes,w);eq(h.open or 0,0)
+      R.release();eq(#h.undos,1);eq(#h.writes,w)
+    end
+  end
+end)
+
+test('continuous undo: stationary and clamped drags are empty; typed values, resets and buttons remain separate', function()
+  local R=send_rig();local h,v,m=R.h,R.v,R.m
+  local hit=v.hits.D_VOL;local x,y=hit.x+hit.w/2,hit.fader_y
+  R.mouse(x,y,0);R.mouse(x,y,1);R.mouse(x,y,1);R.release()
+  eq(#h.writes,0);eq(#h.undos,0);eq(m.drag_edit,nil)
+  for _,kind in ipairs({'D_PAN','D_WIDTH','D_DUALPANL','D_DUALPANR'}) do
+    h.a.values.I_PANMODE=kind:find('DUAL') and 6 or 5;v:frame();h.clock=h.clock+1
+    hit=v.hits[kind];x,y=hit.x+hit.w*.25,hit.y+hit.h/2
+    R.mouse(x,y,0);R.mouse(x,y,1);R.release();eq(#h.undos,0);eq(m.drag_edit,nil)
+  end
+  R.vol.hw=0;v:frame();x,y=R.center('send1');R.mouse(x,y,0);R.press('send1');R.mouse(x,y+30,1);R.release()
+  eq(#h.undos,0);eq(#h.writes,0);eq(m.drag_edit,nil)
+  -- An ordinary discrete write interrupts a pending live edit, never becomes part of it.
+  h.clock=h.clock+1;h.a.values.I_PANMODE=3;v:frame()
+  x,y=R.center('send2');R.mouse(x,y,0);R.press('send2');R.mouse(x,y-10,1)
+  local s=m:snapshot();assert(m:toggle(s,'B_MUTE'));eq(#h.undos,2)
+  eq(h.undos[1],'Just the Strip: send volume');eq(h.undos[2],'Just the Strip: B_MUTE')
+  R.release();eq(#h.undos,2)
+  h.GetUserInputs=function() return true,'-6' end
+  v:enter_value(m:snapshot(),'D_VOL');eq(#h.undos,3)
+  h.clock=h.clock+2;v:frame();hit=v.hits.D_VOL;x,y=hit.x+hit.w/2,hit.fader_y
+  R.mouse(x,y,0);R.mouse(x,y,1);R.release();local u=#h.undos
+  h.clock=h.clock+.1;R.mouse(x,y,1);R.release();eq(h.a.values.D_VOL,1);eq(#h.undos,u+1)
+end)
+
+test('continuous undo: stop, window close, Escape, external stop, atexit and frame errors flush the captured edit', function()
+  for _,how in ipairs({'stop','window','escape','external','atexit','ownership','error','theme','dock','gang'}) do
+    for _,id in ipairs({'D_PAN','send1'}) do
+      local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+      h.a.values.I_PANMODE=3
+      local level=.5;local get,set=h.GetTrackSendInfo_Value,h.SetTrackSendInfo_Value
+      h.GetTrackSendInfo_Value=function(t,cat,i,k) if k=='D_VOL' then return level end return get(t,cat,i,k) end
+      h.SetTrackSendInfo_Value=function(t,cat,i,k,val) if k=='D_VOL' then level=val end return set(t,cat,i,k,val) end
+      local app=dofile('inspector/app.lua').new(h,g);app:run();assert(app.view);app:frame()
+      local v=app.view;local hit=v.hits[id];local x,y=hit.x+hit.w*.25,hit.y+hit.h/2
+      local function mouse(yy,cap) g.mouse_x=x*v.scale;g.mouse_y=yy*v.scale;g.mouse_cap=cap;app:frame() end
+      mouse(y,0);mouse(y,1);mouse(y-10,1);assert(v.model.drag_edit);eq(#h.undos,0)
+      if how=='stop' then app:stop()
+      elseif how=='window' then g.key=-1;app:frame()
+      elseif how=='escape' then app.escape_closes=true;g.key=27;app:frame()
+      elseif how=='external' then h.ext['JustTheStrip/stop']=app.owner;app:frame()
+      elseif how=='atexit' then h.exit()
+      elseif how=='ownership' then h.ext['JustTheStrip/owner']='other';app:frame()
+      elseif how=='error' then
+        v.frame=function() error('synthetic frame error') end
+        h.frames[#h.frames]()
+      elseif how=='theme' then app:apply(app.theme,app.theme_path)
+      elseif how=='dock' then g.menu=1;app:menu()
+      elseif how=='gang' then app:set_gang(true) end
+      eq(v.model.drag_edit,nil);eq(v.drag,nil);eq(#h.undos,1);eq(h.open or 0,0)
+      app:stop();h.exit();eq(#h.undos,1)
+    end
+  end
+end)
+
+test('continuous undo: a notification failure during app shutdown is reported without blocking browser, owner or window cleanup', function()
+  for _,how in ipairs({'stop','window','atexit'}) do
+    local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+    local app=dofile('inspector/app.lua').new(h,g);assert(app:start());app:frame()
+    local v=app.view;local hit=v.hits.D_VOL;local x,y=hit.x+hit.w/2,hit.fader_y
+    local function mouse(yy,cap) g.mouse_x=x*v.scale;g.mouse_y=yy*v.scale;g.mouse_cap=cap;app:frame() end
+    mouse(y,0);mouse(y,1);mouse(y+10,1);assert(v.model.drag_edit.changed)
+    local notified,browser_closed,tooltip_closed,bitmaps_closed,window_closed=0,0,0,0,0
+    h.Undo_OnStateChangeEx2=function() notified=notified+1;error('synthetic undo notification failed') end
+    app.browser_picker=function(mode) eq(mode,-1);browser_closed=browser_closed+1 end
+    v.tip_text='synthetic tooltip'
+    h.TrackCtl_SetToolTip=function(text) eq(text,'');tooltip_closed=tooltip_closed+1 end
+    local clear=v.bitmaps.clear
+    v.bitmaps.clear=function(bitmaps) bitmaps_closed=bitmaps_closed+1;clear(bitmaps) end
+    local quit=g.quit
+    g.quit=function() window_closed=window_closed+1;quit() end
+    local reported={};h.ShowConsoleMsg=function(text) reported[#reported+1]=text end
+    h.ext['JustTheStrip/stop']=app.owner
+    local ok,err=pcall(function()
+      if how=='stop' then app:stop() elseif how=='window' then g.key=-1;app:frame() else h.exit() end
+    end)
+    assert(ok,tostring(err));eq(app.closed,true);eq(v.drag,nil);eq(v.model.drag_edit,nil)
+    eq(notified,1);eq(browser_closed,1);eq(tooltip_closed,1);eq(bitmaps_closed,1);eq(window_closed,1)
+    eq(app.browser_picker,nil);eq(h.GetExtState('JustTheStrip','owner'),'');eq(h.GetExtState('JustTheStrip','stop'),'')
+    eq(h.GetExtState('JustTheStrip','status'),'error')
+    assert(h.GetExtState('JustTheStrip','error'):find('synthetic undo notification failed',1,true))
+    eq(#reported,1);assert(reported[1]:find('synthetic undo notification failed',1,true))
+    assert(h.GetExtState('JustTheStrip','width')~='');assert(h.GetExtState('JustTheStrip','height')~='')
+    app:stop();h.exit()
+    eq(notified,1);eq(browser_closed,1);eq(window_closed,1);eq(#reported,1)
+  end
+end)
+
+test('continuous undo: setter errors or false returns capture partial ganged writes, but an unchanged failure is empty', function()
+  for _,send in ipairs({false,true}) do
+    for _,partial in ipairs({false,true}) do
+      for _,throws in ipairs({false,true}) do
+        local R=send_rig();local h,m=R.h,R.m;local s=m:snapshot();local key=send and 'send volume' or 'D_VOL'
+        local drag=m:begin_drag(s,key)
+        local setter=send and h.SetTrackSendInfo_Value or h.SetMediaTrackInfo_Value
+        local function failing(...)
+          if partial then setter(...) end
+          if throws then error('synthetic setter error') end
+          return false
+        end
+        if send then h.SetTrackSendInfo_Value=failing else h.SetMediaTrackInfo_Value=failing end
+        local ok
+        if send then ok=m:send_volume(s,s.sends[2],.8,drag) else ok=m:set(s,key,.8,nil,drag) end
+        eq(ok,false);eq(m.drag_edit,nil);eq(#h.undos,partial and 1 or 0);eq(h.open or 0,0)
+        m:end_drag(drag);eq(#h.undos,partial and 1 or 0)
+      end
+    end
+  end
+  local R=drag_rig();local h,m=R.h,R.m
+  h.CountSelectedTracks=function() return 2 end;h.GetSelectedTrack=function(_,i) return i==0 and h.a or h.b end;m.gang=true
+  local s=m:snapshot();local drag=m:begin_drag(s,'D_VOL');local setter=h.SetMediaTrackInfo_Value
+  h.SetMediaTrackInfo_Value=function(t,k,value) if t==h.b then error('follower failed') end return setter(t,k,value) end
+  eq(m:set(s,'D_VOL',.5,m:gang_start(s,'D_VOL'),drag),false)
+  eq(h.a.values.D_VOL,.5);eq(h.b.values.D_VOL,1);eq(#h.undos,1);eq(m.drag_edit,nil)
+end)
+
+test('continuous undo: zero-Y fader cap movement and horizontal send drags do not create rounding-only edits', function()
+  for _,gain in ipairs({.3,.72,1.23456789}) do
+    local R=send_rig();local h,v,m=R.h,R.v,R.m
+    h.a.values.D_VOL=gain;h.b.values.D_VOL=.123456789
+    h.CountSelectedTracks=function() return 2 end;h.GetSelectedTrack=function(_,i) return i==0 and h.a or h.b end;m.gang=true
+    R.vol.send=gain;v:frame()
+    local hit=v.hits.D_VOL;local x,y=hit.x+hit.w/2,hit.fader_y
+    R.mouse(x,y,0);R.mouse(x,y,1);R.mouse(x+10,y,1);R.mouse(x+15,y,1|8);R.release()
+    eq(#h.undos,0);eq(#h.writes,0)
+    eq(h.a.values.D_VOL,gain);eq(h.b.values.D_VOL,.123456789)
+    h.clock=h.clock+1;x,y=R.center('send2');R.mouse(x,y,0);R.press('send2');R.mouse(x+10,y,1);R.release()
+    eq(#h.undos,0);eq(#h.writes,0);eq(R.vol.send,gain);eq(m.drag_edit,nil)
+  end
+end)
+
+test('continuous send levels: hardware and track sends on either strip notify once after multiple live frames', function()
+  for _,out in ipairs({false,true}) do
+    for _,id in ipairs({'send1','send2'}) do
+      local R=send_rig();local h,v=R.h,R.v
+      if out then R.press('send2');R.release();eq(v.out_snapshot.track,h.b);h.clock=h.clock+1 end
+      local name=(out and 'out:' or '')..id;local x,y=R.center(name)
+      R.mouse(x,y,0);R.press(name)
+      for step=1,3 do R.mouse(x,y-step*5,1);eq(#h.undos,0);eq(h.open or 0,0) end
+      eq(#h.writes,3);eq(h.writes[1][2],out and h.b or h.a);eq(h.writes[1][5],id=='send1' and 1 or 0)
+      R.release();eq(#h.undos,1);eq(v.model.drag_edit,nil);eq(v.drag,nil)
+    end
+  end
+end)
+
+test('continuous undo: a closed project is forgotten without notifying a stale native pointer', function()
+  local R=send_rig();local h,m=R.h,R.m;local s=m:snapshot();local drag=m:begin_drag(s,'D_VOL')
+  assert(m:set(s,'D_VOL',.5,nil,drag));h.project={}
+  m:end_drag();eq(m.drag_edit,nil);eq(#h.undos,0);eq(h.open or 0,0)
+end)
+
 test('send drag: vertical drag sets the level (up louder), Shift is fine, bounded, hardware output vs track send, no output switch', function()
   local R=send_rig();local h,g,v=R.h,R.g,R.v
   local MAX=10^(12/20);local map=v.mapping
@@ -3827,9 +4034,12 @@ test('send drag: vertical drag sets the level (up louder), Shift is fine, bounde
   local pos=map.to_position(.5)+30/120
   local c=h.writes[#h.writes];eq(c[1],'send');eq(c[3],'D_VOL');eq(c[5],0);eq(c[6],0);eq(c[2],h.a)
   assert(math.abs(c[4]-map.to_gain(pos))<1e-9,'30 pt up');assert(c[4]>.5)
-  R.mouse(x,y-30,1);R.release()
+  R.mouse(x,y-40,1);R.mouse(x,y-30,1)
+  eq(#h.undos,u) -- live tweaks are not individual undo points, nor an open native block
+  eq(h.open or 0,0);R.release()
   eq(v.choice['{A}'],nil);eq(v.shown_send,nil);eq(v.out_snapshot.track,h.master);assert(not h.commands) -- the drag is not a click
-  eq(#h.undos,u+#h.writes-w);eq(h.open,0);eq(h.undos[#h.undos],'Just the Strip: send volume')
+  -- Previously one undo per write; a continuous drag now commits once on release.
+  eq(#h.undos,u+1);eq(h.open or 0,0);eq(h.undos[#h.undos],'Just the Strip: send volume')
   -- down: the same distance back
   R.press('send2');R.mouse(x,y+30,1);R.release();assert(math.abs(R.vol.send-map.to_gain(pos-.25))<1e-9)
   -- Shift: a tenth of the travel

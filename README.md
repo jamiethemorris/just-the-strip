@@ -88,6 +88,8 @@ Top to bottom on a track strip:
 - **Volume fader:** drag the cap or lane using REAPER's own fader curve. **Shift-drag** for fine control; double-click to reset to 0 dB. Double-click the volume text to type an exact value in dB (`-inf` for silence).
 - **Meter:** stereo peak meter (+6 to −62 dB) with a held-peak readout at the top. Click the meter to clear the peak hold.
 
+Changed fader, pan/width/dual-pan and send/hardware-output level drags emit one undo notification on release or cancellation; typed values, double-click resets and button edits remain separate. Offline synthetic-host tests verify these notifications and cleanup; native REAPER Undo/Redo restoration remains unverified.
+
 When multiple tracks are selected, Just the Strip follows the first selected regular track. The master can appear in the output strip, but isn't inspected as the main track.
 
 ## Themes

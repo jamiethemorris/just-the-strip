@@ -184,9 +184,46 @@ function M:valid(token)
   local p,t,g=self:context()
   return t~=nil and p==token.project and t==token.track and g==token.guid and self.epoch==token.epoch
 end
--- Every write runs inside one complete project-scoped undo block, closed even if the setter throws.
-function M:edit(token,label,fn)
+-- Continuous controls write live, then notify once. Never leave a native undo block open
+-- across deferred frames: it would also swallow unrelated REAPER actions.
+-- Undo_OnStateChangeEx2's TRACKCFG (1) includes track/master gain, pan and routing.
+function M:begin_drag(token,label)
+  self:end_drag()
+  if not self:valid(token) then return nil end
+  local edit={token=token,label=label}
+  self.drag_edit=edit;return edit
+end
+function M:end_drag(edit)
+  edit=edit or self.drag_edit
+  if not edit or self.drag_edit~=edit then return end
+  self.drag_edit=nil
+  if not edit.changed then return end
+  -- A switched-away project may still be open; a closed project pointer must not be used.
+  local r=self.r;local i=0
+  while true do
+    local p=r.EnumProjects(i,'')
+    if not p then return end
+    if p==edit.token.project then
+      r.Undo_OnStateChangeEx2(p,'Just the Strip: '..edit.label,1,-1);return
+    end
+    i=i+1
+  end
+end
+-- Discrete edits keep their complete project-scoped block. Only an explicitly captured
+-- continuous control can defer its notification; typed/reset/button edits never join it.
+function M:edit(token,label,fn,drag,changed)
   local r=self.r
+  if drag then
+    if drag~=self.drag_edit or drag.token~=token or drag.label~=label then return false end
+    local ok,result=pcall(fn)
+    local read_ok,did_change=pcall(changed)
+    drag.changed=drag.changed or not read_ok or did_change
+    if not ok or result==false then self:end_drag(drag) end
+    if not ok then return false,result end
+    if result~=false then r.TrackList_AdjustWindows(false);r.UpdateArrange() end
+    return result~=false
+  end
+  self:end_drag()
   r.Undo_BeginBlock2(token.project)
   local ok,result=pcall(fn)
   r.Undo_EndBlock2(token.project,'Just the Strip: '..label,-1)
@@ -238,11 +275,14 @@ end
 local function follow_value(key,value,gang,f)
   if not gang then return value end
   if key~='D_VOL' then return f.initial+(value-gang.lead) end
-  if gang.lead>0 then return f.initial*value/gang.lead end
+  if gang.lead>0 then
+    if value==gang.lead then return f.initial end -- no-movement must not round a follower's gain
+    return f.initial*value/gang.lead
+  end
   return nil
 end
 -- `gang` is M:gang_start's result while dragging; without it the other selected tracks (when the option is on) get the same value.
-function M:set(token,key,value,gang)
+function M:set(token,key,value,gang,drag)
   if not bounds[key] or type(value)~='number' or value~=value or math.abs(value)==math.huge or not self:valid(token) then return false end
   local r=self.r
   if pan[key] then
@@ -269,10 +309,14 @@ function M:set(token,key,value,gang)
     end
   end
   if #writes==0 then return true end
+  if drag then for _,w in ipairs(writes) do w[3]=r.GetMediaTrackInfo_Value(w[1],key) end end
   return self:edit(token,key,function()
     local ok=true
     for _,w in ipairs(writes) do ok=r.SetMediaTrackInfo_Value(w[1],key,w[2]) and ok end
     return ok
+  end,drag,function()
+    for _,w in ipairs(writes) do if r.GetMediaTrackInfo_Value(w[1],key)~=w[3] then return true end end
+    return false
   end)
 end
 local toggles={B_MUTE=true,I_SOLO=true,B_PHASE=true,I_RECARM=true,I_RECMON=true,I_FXEN=true,B_MAINSEND=true,B_SOLO_DEFEAT=true,I_RECMONITEMS=true}
@@ -837,7 +881,7 @@ function M:send_edit(token,send,what)
   return false
 end
 -- Level of an audio send (track send or hardware output), as the mixer's send faders set it. MIDI sends have none.
-function M:send_volume(token,send,value)
+function M:send_volume(token,send,value,drag)
   local r=self.r
   if send==nil or type(value)~='number' or value~=value or math.abs(value)==math.huge then return false end
   local cat
@@ -849,8 +893,10 @@ function M:send_volume(token,send,value)
     cat=1
   else return false end
   value=clamp(value,0,MAX_GAIN)
-  if r.GetTrackSendInfo_Value(token.track,cat,send.index,'D_VOL')==value then return true end
-  return self:edit(token,'send volume',function() return r.SetTrackSendInfo_Value(token.track,cat,send.index,'D_VOL',value) end)
+  local before=r.GetTrackSendInfo_Value(token.track,cat,send.index,'D_VOL')
+  if before==value then return true end
+  return self:edit(token,'send volume',function() return r.SetTrackSendInfo_Value(token.track,cat,send.index,'D_VOL',value) end,drag,
+    function() return r.GetTrackSendInfo_Value(token.track,cat,send.index,'D_VOL')~=before end)
 end
 function M:send_targets(token,limit)
   local out={};if not self:valid(token) then return out end

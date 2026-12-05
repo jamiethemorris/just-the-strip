@@ -252,7 +252,7 @@ end
 function M:rename(s)
   local r=self.r;local current=self.model:track_name(s)
   if current==nil or not r.GetUserInputs then return end
-  self.root.drag=nil
+  self.root:clear_drag()
   local ok,name=r.GetUserInputs('Rename track',1,'Track name:,extrawidth=220,separator=\n',current)
   if ok and name~=current then self.model:rename(s,name) end
 end
@@ -377,7 +377,7 @@ local ENTRY={D_VOL={'Volume','Volume (dB):'},D_PAN={'Pan','Pan (30L, 30R, center
 function M:enter_value(token,kind)
   local r,e=self.r,ENTRY[kind]
   if not e or not r.GetUserInputs or not self.model:valid(token) then return end
-  self.root.drag=nil
+  self.root:clear_drag()
   local current
   if kind=='D_VOL' then current=gaintext(token.D_VOL)
   elseif kind=='D_WIDTH' then current=('%d'):format(math.floor(token.D_WIDTH*100+.5))
@@ -461,7 +461,7 @@ function M:menu(items)
   end
   add(items)
   local g=self.g;g.x,g.y=g.mouse_x or 0,g.mouse_y or 0
-  self.root.drag=nil
+  self.root:clear_drag()
   local choice=g.showmenu(table.concat(parts,'|'))
   local fn=fns[math.floor(choice or 0)]
   if fn then fn() end
@@ -4931,10 +4931,14 @@ function M:grab_update(d,cap,released)
     d.target=self:fx_target()
     return self.model:fx_ok(gr.token,gr.fx)
   end
+  if not d.undo then d.undo=self.model:begin_drag(gr.token,'send volume') end
   local fine=(d.mods&8)~=0 and .1 or 1
-  d.pos=clamp(d.pos+(d.last_y-self.my)/SEND_TRAVEL*fine,0,1);d.last_y=self.my
-  d.value=self.mapping.to_gain(d.pos)
-  return self.model:send_volume(gr.token,gr.send,d.value)
+  local dy=d.last_y-self.my;d.last_y=self.my
+  if dy~=0 then
+    d.pos=clamp(d.pos+dy/SEND_TRAVEL*fine,0,1)
+    d.value=self.mapping.to_gain(d.pos)
+  end
+  return self.model:send_volume(gr.token,gr.send,d.value or gr.send.volume,d.undo)
 end
 function M:grab_finish(d)
   local gr=d.grab;self.redraw=true
@@ -5038,11 +5042,16 @@ function M:return_focus()
   end
   if r.SetCursorContext then r.SetCursorContext(1,nil) end
 end
+-- Finish live control edits before discarding their UI capture, including cancellation.
+function M:clear_drag()
+  local root=self.root or self
+  root.drag=nil;root.model:end_drag()
+end
 function M:input(s)
   local g=self.g
   local cap=g.mouse_cap or 0;local pressed=(cap&1)~=0 and (self.prev_cap&1)==0
   local released=(cap&1)==0 and (self.prev_cap&1)~=0
-  if self.drag and not self.model:valid(self.drag.token) then self.drag=nil end
+  if self.drag and not self.model:valid(self.drag.token) then self:clear_drag() end
   -- (a value's text, a late hit, owns only its double-click: see below)
   local function target(under_text)
     for i=#self.order,1,-1 do
@@ -5051,7 +5060,7 @@ function M:input(s)
     end
   end
   if (cap&2)~=0 and (self.prev_cap&2)==0 then
-    self.drag=nil;self:clear_tooltip()
+    self:clear_drag();self:clear_tooltip()
     if self.item_panel then self.item_panel.fade_popup=nil end
     local hit=target(true)
     g.x,g.y=g.mouse_x or 0,g.mouse_y or 0 -- menus open at the pointer
@@ -5099,8 +5108,9 @@ function M:input(s)
         else
           local smy=self.my-(hit.oy or 0)
           self.drag={kind=kind,token=tok,hit=hit,x=self.mx,y=self.my,initial=tok[kind],
+            on_cap=kind=='D_VOL' and math.abs(smy-hit.fader_y)<22,
             offset=kind=='D_VOL' and math.abs(smy-hit.fader_y)<22 and smy-hit.fader_y or 0,
-            gang=self.model:gang_start(tok,kind)} -- (the other selected tracks, when that option is on)
+            undo=self.model:begin_drag(tok,kind),gang=self.model:gang_start(tok,kind)} -- (the other selected tracks, when that option is on)
         end
       elseif hit.grab then self:grab_start(hit,double,cap)
       elseif double and hit.double then self.last_click=nil;self.keep_focus=true;hit.double()
@@ -5111,7 +5121,7 @@ function M:input(s)
   if (cap&1)~=0 and self.item_panel and self.item_panel.drag then
     self.item_panel:update_drag(self.mx,self.my,cap)
   elseif (cap&1)~=0 and self.drag and self.drag.grab then
-    if not self:grab_update(self.drag,cap,false) then self.drag=nil end
+    if not self:grab_update(self.drag,cap,false) then self:clear_drag() end
   elseif (cap&1)~=0 and self.drag then
     local d=self.drag;local fine=(cap&8)~=0 and .1 or 1;local value
     local smy=self.my-(d.hit.oy or 0)
@@ -5119,13 +5129,15 @@ function M:input(s)
     elseif d.kind~='D_VOL' then value=d.initial+((self.mx-d.x)-(self.my-d.y))/50*fine
     elseif fine<1 then local map=d.hit.mapping or self.mapping;value=map.to_gain(map.to_position(d.initial)+(d.y-self.my)/(d.hit.bottom-d.hit.top)*fine)
     else value=(d.hit.mapping or self.mapping).to_gain((d.hit.bottom-smy+d.offset)/(d.hit.bottom-d.hit.top)) end -- (a fader with its own curve: TK Bit's)
-    if not self.model:set(d.token,d.kind,value,d.gang) then self.drag=nil end
+    -- Only vertical travel changes a fader; preserve the exact gain at zero Y travel.
+    if d.on_cap and self.my==d.y then value=d.initial end
+    if not self.model:set(d.token,d.kind,value,d.gang,d.undo) then self:clear_drag() end
   end
   if (cap&1)==0 then
     if self.item_panel and self.item_panel.drag then self.item_panel:finish_drag() end
     local d=self.drag
     if d and d.grab and self:grab_update(d,cap,true) then self:grab_finish(d) end -- released: drop it, or it was a click after all
-    self.drag=nil
+    self:clear_drag()
     if released then
       if not self.keep_focus then self:return_focus() end
       self.keep_focus=nil
