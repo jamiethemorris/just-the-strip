@@ -228,23 +228,33 @@ function M:verify(token) return self:valid(token) end
 -- written): a SCR line names the script's path, and "_" + its RS id resolves to the session's command id.
 local FTC={tracks='smart-freeze selected tracks.lua',settings='smart-freeze settings.lua'}
 function M:ftc_command(which) return self:script_command(FTC[which]) end
-function M:script_command(tail)
+local function absolute_path(path)
+  return path:sub(1,1)=='/' or path:match('^%a:[/\\]')~=nil or path:match('^\\\\')~=nil
+end
+function M:script_command(tail,exact)
   local r=self.r
   if not tail or not r.GetResourcePath or not r.NamedCommandLookup then return nil end
   local f=io.open(r.GetResourcePath()..'/reaper-kb.ini','rb');if not f then return nil end
-  local id
+  local id,found
   for line in f:lines() do
-    local rs,path=line:match('^SCR%s+%d+%s+%d+%s+(RS%x+)%s+"[^"]*"%s+"([^"]*)"')
-    if not rs then rs,path=line:match('^SCR%s+%d+%s+%d+%s+(RS%x+)%s+"[^"]*"%s+(%S+)') end
+    local section,rs,path=line:match('^SCR%s+%d+%s+(%d+)%s+(RS%x+)%s+"[^"]*"%s+"([^"]*)"')
+    if not rs then section,rs,path=line:match('^SCR%s+%d+%s+(%d+)%s+(RS%x+)%s+"[^"]*"%s+(%S+)') end
     if rs and path then
-      path=path:lower():gsub('\\','/')
-      if path:sub(-#tail)==tail and (#path==#tail or path:sub(-#tail-1,-#tail-1)=='/') then id=rs;break end
+      local full=absolute_path(path) and path or r.GetResourcePath()..'/Scripts/'..path
+      local cmp=path:lower():gsub('\\','/')
+      local matches=cmp:sub(-#tail)==tail and (#cmp==#tail or cmp:sub(-#tail-1,-#tail-1)=='/')
+      if exact then
+        local a,b=full:gsub('\\','/'),tail:gsub('\\','/')
+        if r.GetOS and r.GetOS():match('Win') then a,b=a:lower(),b:lower() end
+        matches=section=='0' and a==b
+      end
+      if matches then id,found=rs,full;break end
     end
   end
   f:close()
   if not id then return nil end
   local cmd=r.NamedCommandLookup('_'..id)
-  return cmd and cmd~=0 and cmd or nil
+  return cmd and cmd~=0 and cmd or nil,found
 end
 -- REAPER's freeze actions work on the selected tracks (the inspected track is the first one); selection is never changed.
 local FREEZE={unfreeze=41644,stereo=41223,mono=40901,multi=40877}
@@ -449,36 +459,74 @@ function M:goto_send_dest(token,send)
   if r.Main_OnCommandEx then r.Main_OnCommandEx(40913,0,token.project) end -- scroll selected track into view
   return true
 end
--- TouristKiller's TK FX Browser or its Mini edition (self.tk_fx_browser: 'main' or 'mini') as an optional stand-in for
--- REAPER's Add FX browser. Each publishes "running", a per-frame "heartbeat" and a "visibility" flag in ExtState; showing
+-- TouristKiller's TK FX Browser or its Mini edition are recognised by the selected script's filename.
+-- Each publishes "running", a per-frame "heartbeat" and a "visibility" flag in ExtState; showing
 -- a running one is writing that flag, as TK's own toggle actions do. "running" is saved to disk, so the heartbeat is what proves it.
 local TKFX={main={'TK_FX_BROWSER','tk_fx_browser.lua'},mini={'TK_FX_BROWSER_MINI','tk_fx_browser mini.lua'}}
+function M:tk_script_path(which)
+  if not TKFX[which] then return nil end
+  local _,path=self:script_command(TKFX[which][2]);return path
+end
+function M:browser_script_valid(path)
+  if type(path)~='string' or path:find('%c') or not absolute_path(path) then return false end
+  local ext=path:lower():match('%.([^./\\]+)$')
+  if ext~='lua' and ext~='eel' and ext~='py' then return false end
+  local f=io.open(path,'rb');if not f then return false end
+  local _,err=f:read(0);f:close();return err==nil
+end
 function M:tk_alive(which)
   local r=self.r;local section=TKFX[which] and TKFX[which][1]
   if not section or not r.GetExtState or r.GetExtState(section,'running')~='true' then return false end
   local beat=tonumber(r.GetExtState(section,'heartbeat'))
   return beat~=nil and r.time_precise~=nil and math.abs(r.time_precise()-beat)<2
 end
-function M:tk_installed(which) return TKFX[which]~=nil and self:script_command(TKFX[which][2])~=nil end
 function M:tk_visible(which)
   return self:tk_alive(which) and self.r.GetExtState(TKFX[which][1],'visibility')~='hidden'
 end
 -- TK's browser adds to the current project's first selected track (the master when that is selected). It is used only
 -- when that is this track; anything else (the output strip, another project tab) keeps REAPER's own browser.
-function M:tk_show(token)
-  local r=self.r;local which=self.tk_fx_browser;local b=TKFX[which]
-  if not b or not r.GetExtState or not r.SetExtState or not r.EnumProjects then return false end
+function M:browser_target(token)
+  local r=self.r
   if r.EnumProjects(-1)~=token.project then return false end
   local master=r.GetMasterTrack and r.GetMasterTrack(token.project)
   local target=master and r.IsTrackSelected and r.IsTrackSelected(master) and master or r.GetSelectedTrack(token.project,0)
-  if target~=token.track then return false end
-  if not self:tk_alive(which) then -- not running: start it; not installed: REAPER's browser
-    local cmd=r.Main_OnCommandEx and self:script_command(b[2])
-    if not cmd then return false end
-    r.Main_OnCommandEx(cmd,0,0)
+  return target==token.track
+end
+function M:browser_command(path)
+  local r=self.r
+  if self.registered_browser and self.registered_browser.path==path then return self.registered_browser.command end
+  local cmd=self:script_command(path,true)
+  if cmd then return cmd end
+  if not r.AddRemoveReaScript then return nil end
+  -- Let REAPER own execution and script context; never dofile third-party scripts.
+  cmd=r.AddRemoveReaScript(true,0,path,true)
+  if type(cmd)~='number' or cmd<=0 then return nil end
+  self.registered_browser={path=path,command=cmd};return cmd
+end
+function M:custom_browser_show(token)
+  local r=self.r;local path=self.custom_fx_browser_path
+  if not self.custom_fx_browser or not r.Main_OnCommandEx or not self:browser_target(token)
+      or not self:browser_script_valid(path) then return false end
+  local filename=path:match('([^/\\]+)$'):lower();local which
+  for name,b in pairs(TKFX) do if filename==b[2] then which=name;break end end
+  local b=TKFX[which]
+  if b and r.GetExtState and r.SetExtState then
+    if not self:tk_alive(which) then
+      local cmd=self:browser_command(path)
+      if not cmd then return false end
+      r.Main_OnCommandEx(cmd,0,token.project)
+    end
+    r.SetExtState(b[1],'visibility','visible',true)
+    return which
   end
-  r.SetExtState(b[1],'visibility','visible',true)
-  return which
+  local cmd=self:browser_command(path)
+  if not cmd then return false end
+  -- A toggle may mean an unrelated script option. Only an explicit user opt-in treats it as lifecycle feedback.
+  local feedback=self.custom_fx_browser_toggle==true
+  local on=feedback and r.GetToggleCommandStateEx and r.GetToggleCommandStateEx(0,cmd)==1
+  if not on then r.Main_OnCommandEx(cmd,0,token.project) end
+  on=on or (feedback and r.GetToggleCommandStateEx and r.GetToggleCommandStateEx(0,cmd)==1)
+  return {command=cmd,feedback=feedback,seen_open=on==true}
 end
 -- Opens REAPER's "Add FX to track" browser without the FX chain, as a mixer slot click does.
 -- The browser (40271, a toggle) targets the last-touched track, so it is only used when that is
@@ -487,7 +535,7 @@ end
 function M:add_fx(token)
   if not self:valid(token) then return false end
   local r=self.r
-  local tk=self:tk_show(token);if tk then return true,tk end
+  local custom=self:custom_browser_show(token);if custom then return true,custom end
   if r.Main_OnCommandEx and r.GetLastTouchedTrack and r.GetLastTouchedTrack()==token.track then
     if r.GetToggleCommandStateEx and r.GetToggleCommandStateEx(0,40271)==1 then r.Main_OnCommandEx(40271,0,token.project) end
     r.Main_OnCommandEx(40271,0,token.project);return true
@@ -498,27 +546,55 @@ function M:add_fx(token)
 end
 -- Replace FX...: opens REAPER's Add FX browser (or chain fallback) and watches for one new plug-in on the same track.
 -- As soon as it lands, moves it into the replaced slot and deletes the original plug-in in one Undo block.
+function M:pending_browser(p,why)
+  p.use_browser=why==nil
+  p.tk=type(why)=='string' and TKFX[why] and why or nil
+  p.custom=type(why)=='table' and why or nil
+  p.browser_path=(p.tk or p.custom) and self.custom_fx_browser_path or nil
+  p.seen_open=p.custom and p.custom.seen_open or false
+  return p
+end
+function M:pending_fx_valid(p)
+  if not self:valid(p.token) then return false end
+  local now=self.r.time_precise and self.r.time_precise() or 0
+  if now-p.started>120 then return false end -- zero is a valid start time
+  if p.browser_path then
+    return self.custom_fx_browser and self.custom_fx_browser_path==p.browser_path
+      and self:browser_target(p.token) and self:browser_script_valid(p.browser_path)
+  end
+  return true
+end
+local function fx_guids(r,track,count)
+  local guids={}
+  for i=0,count-1 do local guid=r.TrackFX_GetFXGUID(track,i);if guid then guids[guid]=true end end
+  return guids
+end
 function M:fx_replace_start(token,fx)
   if not self:fx_ok(token,fx) then return false end
   self.pending_add=nil
   local r=self.r
+  local p={token=token,old_guid=fx.guid,prev_count=r.TrackFX_GetCount(token.track),
+    started=r.time_precise and r.time_precise() or 0}
+  p.prev_guids=fx_guids(r,token.track,p.prev_count)
   local ok,why=self:add_fx(token)
   if not ok then return false end
-  self.pending_replace={token=token,old_guid=fx.guid,prev_count=r.TrackFX_GetCount(token.track),
-    use_browser=why==nil,tk=why~='chain' and why or nil,seen_open=false,started=r.time_precise and r.time_precise() or 0}
+  self.pending_replace=self:pending_browser(p,why)
   return true
 end
 function M:poll_replace()
   local p=self.pending_replace;if not p then return false end
   local r=self.r
-  if not self:valid(p.token) then self.pending_replace=nil;return false end
-  local now=r.time_precise and r.time_precise() or 0
-  if p.started>0 and now-p.started>120 then self.pending_replace=nil;return false end
+  if not self:pending_fx_valid(p) then self.pending_replace=nil;return false end
   local t=p.token.track;local count=r.TrackFX_GetCount(t);local old_idx
   for i=0,count-1 do if r.TrackFX_GetFXGUID(t,i)==p.old_guid then old_idx=i;break end end
   if not old_idx then self.pending_replace=nil;return false end
   if count>p.prev_count then
     local new_idx=count-1
+    for i=count-1,0,-1 do
+      local guid=r.TrackFX_GetFXGUID(t,i)
+      if guid and not p.prev_guids[guid] then new_idx=i;break end
+    end
+    local new_guid=r.TrackFX_GetFXGUID(t,new_idx)
     local old_slot=self:fx_empty_slots_state() and self:fx_slot(t,old_idx) or nil
     self.pending_replace=nil
     return self:edit(p.token,'replace FX',function()
@@ -526,7 +602,11 @@ function M:poll_replace()
       for i=0,r.TrackFX_GetCount(t)-1 do
         if r.TrackFX_GetFXGUID(t,i)==p.old_guid then r.TrackFX_Delete(t,i);break end
       end
-      if old_slot~=nil then self:set_slot_hint(t,old_idx,old_slot) end
+      if old_slot~=nil then
+        for i=0,r.TrackFX_GetCount(t)-1 do
+          if r.TrackFX_GetFXGUID(t,i)==new_guid then self:set_slot_hint(t,i,old_slot);break end
+        end
+      end
     end)
   end
   if self:browser_closed(p) then self.pending_replace=nil end
@@ -536,6 +616,11 @@ end
 function M:browser_closed(p)
   local r=self.r;local open
   if p.tk then open=self:tk_visible(p.tk)
+  elseif p.custom then
+    if not p.custom.feedback or not r.GetToggleCommandStateEx then return false end
+    local state=r.GetToggleCommandStateEx(0,p.custom.command)
+    if state~=0 and state~=1 then return false end -- NA/lost feedback is not a close signal
+    open=state==1
   elseif p.use_browser and r.GetToggleCommandStateEx then open=r.GetToggleCommandStateEx(0,40271)==1
   else return false end
   if open then p.seen_open=true;return false end
@@ -546,20 +631,18 @@ function M:fx_add_at_slot_start(token,target_slot)
   if not self:valid(token) or type(target_slot)~='number' or target_slot<0 then return false end
   self.pending_replace=nil
   local r=self.r
+  local t=token.track;local count=r.TrackFX_GetCount(t);local guids=fx_guids(r,t,count)
+  local p={token=token,target_slot=math.floor(target_slot),prev_count=count,prev_guids=guids,
+    started=r.time_precise and r.time_precise() or 0}
   local ok,why=self:add_fx(token)
   if not ok then return false end
-  local t=token.track;local count=r.TrackFX_GetCount(t);local guids={}
-  for i=0,count-1 do local g=r.TrackFX_GetFXGUID(t,i);if g then guids[g]=true end end
-  self.pending_add={token=token,target_slot=math.floor(target_slot),prev_count=count,prev_guids=guids,
-    use_browser=why==nil,tk=why~='chain' and why or nil,seen_open=false,started=r.time_precise and r.time_precise() or 0}
+  self.pending_add=self:pending_browser(p,why)
   return true
 end
 function M:poll_add()
   local p=self.pending_add;if not p then return false end
   local r=self.r
-  if not self:valid(p.token) then self.pending_add=nil;return false end
-  local now=r.time_precise and r.time_precise() or 0
-  if p.started>0 and now-p.started>120 then self.pending_add=nil;return false end
+  if not self:pending_fx_valid(p) then self.pending_add=nil;return false end
   local t=p.token.track;local count=r.TrackFX_GetCount(t)
   if count<p.prev_count then self.pending_add=nil;return false end
   if count>p.prev_count then

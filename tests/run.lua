@@ -135,11 +135,11 @@ test('application startup/receipt/duplicate/stop never edits projects or selects
   -- Escape closes only when the menu option is on (off by default); the choice is remembered.
   local restarted=App.new(h,g);assert(restarted:start());g.key=27;assert(restarted:frame(),'Escape is ignored by default');eq(#h.writes,0)
   g.key=0;g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|Escape closes Just the Strip|Close Just the Strip',1,true))
-  g.menu=12;restarted:menu();eq(h.ext['JustTheStrip/escape_closes'],'1')
+  g.menu=13;restarted:menu();eq(h.ext['JustTheStrip/escape_closes'],'1')
   g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|!Escape closes Just the Strip|Close Just the Strip',1,true))
   g.key=27;assert(not restarted:frame());assert(restarted.closed)
   local kept=App.new(h,g);g.key=0;assert(kept:start());assert(kept:frame());g.key=27;assert(not kept:frame(),'remembered across restarts')
-  local off=App.new(h,g);g.key=0;assert(off:start());g.menu=12;off:menu();eq(h.ext['JustTheStrip/escape_closes'],'0');g.key=27;assert(off:frame());g.key=0;off:stop();eq(#h.writes,0)
+  local off=App.new(h,g);g.key=0;assert(off:start());g.menu=13;off:menu();eq(h.ext['JustTheStrip/escape_closes'],'0');g.key=27;assert(off:frame());g.key=0;off:stop();eq(#h.writes,0)
 end)
 
 test('settings saved under the pre-rename ReaperInspector section are carried over once and never revived', function()
@@ -166,16 +166,16 @@ test('settings saved under the pre-rename ReaperInspector section are carried ov
   -- The carried-over values are the ones in use.
   eq(app.following,false);eq(app.theme_path,REAPERTIPS);eq(g.w,600);eq(g.h,1280)
   eq(app.view.options.output_strip,false);eq(app.view.options.show_item_props,false);eq(app.view.options.hide_item_props_empty,true)
-  eq(app.view.options.smart_freeze,true);eq(app.view.model.tk_fx_browser,'mini');eq(app.escape_closes,true)
+  eq(app.view.options.smart_freeze,true);eq(app.view.model.custom_fx_browser,true);eq(app.escape_closes,true)
   -- Clearing a carried-over choice under the new name stays cleared across restarts.
   g.menu=6;app:menu();eq(app.following,true);eq(h.ext['JustTheStrip/theme_choice'],'')
-  g.menu=10;app:menu();eq(app.view.model.tk_fx_browser,nil);eq(h.ext['JustTheStrip/tk_fx_browser'],'')
-  g.menu=12;app:menu();eq(h.ext['JustTheStrip/escape_closes'],'0')
+  g.menu=9;app:menu();eq(app.view.model.custom_fx_browser,false);eq(h.ext['JustTheStrip/custom_fx_browser'],'0')
+  g.menu=13;app:menu();eq(h.ext['JustTheStrip/escape_closes'],'0')
   app:stop()
   for _=1,2 do
     local again=App.new(h,g);assert(again:start())
     eq(again.following,true);eq(again.theme_path,zip);eq(h.ext['JustTheStrip/theme_choice'],'')
-    eq(again.view.model.tk_fx_browser,nil);eq(again.escape_closes,false)
+    eq(again.view.model.custom_fx_browser,false);eq(again.escape_closes,false)
     eq(h.ext['ReaperInspector/theme_choice'],REAPERTIPS)
     again:stop()
   end
@@ -3074,10 +3074,10 @@ test('Freeze: Smart-freeze choice is remembered in ExtState, shown in the Inspec
   local App=dofile('inspector/app.lua');ftc_host(h);h.theme_file=REAPERTIPS
   local app=App.new(h,g);assert(app:start())
   eq(app.view.options.smart_freeze,false);eq(h.ext['JustTheStrip/smart_freeze'],nil)
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|#Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Show last selected track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true),'unchecked entry in the Inspector menu')
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|Use custom FX browser|Choose browser script...|Use script toggle as running/closed (optional)|Show last selected track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true),'unchecked entry in the Inspector menu')
   g.menu=8;app:menu();eq(app.view.options.smart_freeze,true);eq(h.ext['JustTheStrip/smart_freeze'],'1')
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Use FTC Smart-freeze|#Add FX',1,true),'checked entry')
-  g.menu=13;app:menu();assert(app.closed,'Close Just the Strip is entry 13')
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Use FTC Smart-freeze|Use custom FX browser',1,true),'checked entry')
+  g.menu=14;app:menu();assert(app.closed,'Close Just the Strip is entry 14')
   -- restart: loaded from ExtState; the button's own menu toggles it back through the app's callback
   local again=App.new(h,g);assert(again:start());eq(again.view.options.smart_freeze,true)
   again.view.options.set_smart_freeze(false);eq(again.view.options.smart_freeze,false);eq(h.ext['JustTheStrip/smart_freeze'],'0')
@@ -3095,7 +3095,7 @@ end)
 -- A fake resource folder whose reaper-kb.ini names TK FX Browser and/or its Mini edition (plus TK's helper actions as decoys).
 local function tk_host(h,main,mini)
   local dir=h.cache..'/tk-reaper'
-  assert(os.execute('mkdir -p "'..dir..'"'))
+  assert(os.execute('mkdir -p "'..dir..'/Scripts/TK Scripts/FX"'))
   local f=assert(io.open(dir..'/reaper-kb.ini','wb'))
   f:write('SCR 4 0 RS91b4ebc04851e852213217e8b9a4691304730009 "Custom: TK_FX_BROWSER_TOGGLE_VISIBILITY.lua" "TK Scripts/FX/TK_FX_BROWSER_TOGGLE_VISIBILITY.lua"\r\n')
   f:write('SCR 4 0 RS4f95a38ae4ed25e12f5e0672dd272ae18c88e6ca "Custom: TK_FX_BROWSER_Mini_TOGGLE_VISIBILITY.lua" "TK Scripts/FX/TK_FX_BROWSER_Mini_TOGGLE_VISIBILITY.lua"\r\n')
@@ -3105,20 +3105,172 @@ local function tk_host(h,main,mini)
   h.GetResourcePath=function() return dir end
   local map={['_RSf7ad518475afabaca1169de44f70a95c8f933ddc']=56001,['_RS34da29838dc81d4f746fb5d5f78dbcd528fdccd6']=56002}
   h.NamedCommandLookup=function(name) return map[name] or 0 end
+  for _,entry in ipairs({{main,'TK_FX_BROWSER.lua'},{mini,'TK_FX_BROWSER Mini.lua'}}) do
+    local path=dir..'/Scripts/TK Scripts/FX/'..entry[2]
+    if entry[1] then local script=assert(io.open(path,'wb'));script:write('-- synthetic browser');script:close()
+    else os.remove(path) end
+  end
 end
+
+local function custom_browser_rig(name)
+  local h=dofile('tests/synthetic.lua').host()
+  local dir=h.cache..'/custom-browser-'..name
+  assert(os.execute('mkdir -p "'..dir..'/Scripts"'))
+  local path=dir..'/Scripts/Browser.lua'
+  local f=assert(io.open(path,'wb'));f:write('error("third-party scripts must not be dofile\'d")');f:close()
+  f=assert(io.open(dir..'/reaper-kb.ini','wb'));f:close()
+  h.GetResourcePath=function() return dir end
+  h.NamedCommandLookup=function() return 0 end
+  h.registers={};h.AddRemoveReaScript=function(...)
+    h.registers[#h.registers+1]={...};return 57001
+  end
+  h.touched=h.a;h.commands={}
+  local m=dofile('inspector/model.lua').new(h)
+  m.custom_fx_browser=true;m.custom_fx_browser_path=path
+  return h,m,path,dir
+end
+
+test('Custom FX browser: registered main-section exact paths are reused; otherwise register a validated script and launch only its action', function()
+  local h,m,path,dir=custom_browser_rig('launch');local s=m:snapshot()
+  local f=assert(io.open(dir..'/reaper-kb.ini','wb'))
+  f:write('SCR 4 0 RS111 "Custom: Browser.lua" "elsewhere/Browser.lua"\n')
+  f:write('SCR 4 32060 RS222 "Custom: Browser.lua" "'..path..'"\n')
+  f:write('SCR 4 0 RS333 "Custom: Browser.lua" "Browser.lua"\n');f:close()
+  h.NamedCommandLookup=function(name) return ({_RS111=57011,_RS222=57022,_RS333=57033})[name] or 0 end
+  assert(m:add_fx(s));eq(h.commands[1],57033);eq(#h.registers,0)
+  h.NamedCommandLookup=function() return 0 end;h.commands={}
+  assert(m:add_fx(s));eq(h.commands[1],57001);eq(#h.registers,1)
+  local reg=h.registers[1];eq(reg[1],true);eq(reg[2],0);eq(reg[3],path);eq(reg[4],true)
+  -- The existing action is cached for this exact path, not re-registered on every click.
+  assert(m:add_fx(s));eq(#h.registers,1)
+  -- Revalidate disk availability before using even a cached action.
+  assert(os.remove(path));h.commands={};assert(m:add_fx(s));eq(h.commands[1],40271)
+  eq(h.selected,h.a);eq(#h.writes,0)
+end)
+
+test('Custom FX browser: generic toggles are ignored by default; optional running feedback avoids rerun and cancels only after seen on then off', function()
+  local h,m=custom_browser_rig('toggle');local s=m:snapshot();local state=1
+  h.GetToggleCommandStateEx=function(_,cmd) return cmd==57001 and state or 0 end
+  assert(m:add_fx(s));eq(#h.commands,1) -- arbitrary action toggles do not establish visibility
+  m.custom_fx_browser_toggle=true;h.commands={}
+  assert(m:fx_replace_start(s,s.fx[1]));eq(#h.commands,0)
+  state=0;assert(not m:poll_replace());eq(m.pending_replace,nil) -- seen on at start, no deferred poll needed
+  assert(m:fx_add_at_slot_start(s,3));eq(#h.commands,1)
+  assert(not m:poll_add());assert(m.pending_add) -- off before any on is not a close signal
+  state=1;assert(not m:poll_add());assert(m.pending_add.seen_open)
+  state=0;assert(not m:poll_add());eq(m.pending_add,nil)
+  -- Unsupported toggle (-1), missing API, and lost feedback must not be interpreted as a close.
+  for _,toggle in ipairs({'unsupported','missing','lost'}) do
+    h.GetToggleCommandStateEx=function() return state end
+    if toggle=='missing' then h.GetToggleCommandStateEx=nil end
+    state=toggle=='lost' and 1 or -1;assert(m:fx_replace_start(s,s.fx[1]))
+    state=-1;assert(not m:poll_replace());assert(m.pending_replace)
+    h.clock=h.clock+121;assert(not m:poll_replace());eq(m.pending_replace,nil)
+  end
+  eq(#h.writes,0)
+end)
+
+test('Custom FX browser: native fallback and strict target guards never register, launch or select on behalf of another target', function()
+  for _,reason in ipairs({'off','missing','invalid-extension','relative','registration-failed','registration-unavailable',
+      'output','held','master-selected','stale','foreign-project'}) do
+    local h,m,path=custom_browser_rig('guard-'..reason);local s=m:snapshot();local token=s
+    h.SetOnlyTrackSelected=function() error('browser must never change selection') end
+    if reason=='off' then m.custom_fx_browser=false
+    elseif reason=='missing' then assert(os.remove(path))
+    elseif reason=='invalid-extension' then m.custom_fx_browser_path=path..'.txt'
+    elseif reason=='relative' then m.custom_fx_browser_path='Browser.lua'
+    elseif reason=='registration-failed' then h.AddRemoveReaScript=function() return 0 end
+    elseif reason=='registration-unavailable' then h.AddRemoveReaScript=nil
+    elseif reason=='output' then token=m:output_snapshot(s,h.master);h.touched=h.master
+    elseif reason=='held' then m.keep_last=true;h.selected=nil;token=m:snapshot()
+    elseif reason=='master-selected' then h.IsTrackSelected=function(t) return t==h.master end
+    elseif reason=='stale' then h.selected=h.b
+    elseif reason=='foreign-project' then h.project={} end
+    local ok,why=m:add_fx(token)
+    if reason=='stale' or reason=='foreign-project' then assert(not ok);eq(#h.commands,0)
+    else assert(ok);eq(why,nil);eq(h.commands[1],40271) end
+    eq(#h.registers,0);eq(#h.writes,0);eq(#h.undos,0)
+  end
+  local h,m,path,dir=custom_browser_rig('extensions')
+  for _,ext in ipairs({'lua','LUA','eel','py'}) do
+    local p=dir..'/Scripts/Allowed.'..ext;local f=assert(io.open(p,'wb'));f:close()
+    assert(m:browser_script_valid(p),ext)
+  end
+  assert(os.execute('mkdir -p "'..dir..'/Directory.lua"'))
+  for _,p in ipairs({false,123,'',dir..'/Directory.lua',path..'\0',path..'\n',path..'.js'}) do
+    assert(not m:browser_script_valid(p),tostring(p))
+  end
+end)
+
+test('Custom FX browser: asynchronous add and replace cancel on target/project/token/path changes and deadlines starting at zero', function()
+  for _,operation in ipairs({'add','replace'}) do
+    for _,reason in ipairs({'selected','project','invalid','epoch','target','timeout','removed','path','disabled'}) do
+      local h,m,path=custom_browser_rig(operation..'-'..reason);h.clock=0
+      local s=m:snapshot();local key=operation=='add' and 'pending_add' or 'pending_replace'
+      local function poll() if operation=='add' then return m:poll_add() else return m:poll_replace() end end
+      if operation=='add' then assert(m:fx_add_at_slot_start(s,3)) else assert(m:fx_replace_start(s,s.fx[1])) end
+      assert(m[key]);eq(m[key].started,0)
+      if reason=='selected' then h.selected=h.b
+      elseif reason=='project' then h.project={}
+      elseif reason=='invalid' then h.a.valid=false
+      elseif reason=='epoch' then h.selected=h.b;m:context();h.selected=h.a
+      elseif reason=='target' then h.IsTrackSelected=function(t) return t==h.master end
+      elseif reason=='timeout' then h.clock=121
+      elseif reason=='removed' then assert(os.remove(path))
+      elseif reason=='path' then m.custom_fx_browser_path=path..'.other.lua'
+      elseif reason=='disabled' then m.custom_fx_browser=false end
+      h.fx[#h.fx+1]={guid='{LATE}',name='Unrelated addition',enabled=true}
+      assert(not poll(),operation..' '..reason);eq(m[key],nil);eq(#h.writes,0);eq(#h.undos,0)
+    end
+  end
+end)
+
+test('Custom FX browser: track monitoring handles synchronous and deferred script additions for Add-at-slot and Replace', function()
+  for _,operation in ipairs({'add','replace'}) do
+    for _,synchronous in ipairs({false,true}) do
+      local h,m=custom_browser_rig(operation..'-success-'..tostring(synchronous));local s=m:snapshot()
+      local function append() h.fx[#h.fx+1]={guid='{CUSTOMNEW}',name='New',enabled=true,slot=9} end
+      h.TrackFX_CopyToTrack=function(st,si,dt,di,move)
+        eq(st,dt);assert(move);local fx=table.remove(h.fx,si+1);table.insert(h.fx,di+1,fx)
+        h.writes[#h.writes+1]={'fxcopy'}
+      end
+      h.GetToggleCommandStateEx=function(_,cmd) return cmd==40147 and 1 or -1 end
+      h.TrackFX_GetNamedConfigParm=function(_,i,key) assert(key=='chain_index_to_slot');return true,tostring(h.fx[i+1].slot or 0) end
+      h.TrackFX_SetNamedConfigParm=function(_,i,key,value) eq(key,'slot_hint');h.fx[i+1].slot=tonumber(value);return true end
+      local dispatch=h.Main_OnCommandEx
+      h.Main_OnCommandEx=function(...) dispatch(...);if synchronous then append() end end
+      if operation=='add' then assert(m:fx_add_at_slot_start(s,3)) else assert(m:fx_replace_start(s,s.fx[1])) end
+      if not synchronous then append() end
+      assert(operation=='add' and m:poll_add() or m:poll_replace())
+      if operation=='add' then eq(#h.fx,2);eq(h.fx[2].guid,'{CUSTOMNEW}');eq(h.fx[2].slot,3)
+      else eq(#h.fx,1);eq(h.fx[1].guid,'{CUSTOMNEW}');eq(h.fx[1].slot,0) end
+      eq(h.selected,h.a);eq(h.open,0);eq(#h.undos,1)
+    end
+  end
+end)
+
+test('Custom FX browser: Replace identifies the new GUID even when a script inserts before the original FX', function()
+  local h,m=custom_browser_rig('replace-insert');local s=m:snapshot()
+  assert(m:fx_replace_start(s,s.fx[1]))
+  table.insert(h.fx,1,{guid='{INSERTED}',name='New',enabled=true})
+  local copied
+  h.TrackFX_CopyToTrack=function(_,i) copied=h.fx[i+1].guid end
+  assert(m:poll_replace());eq(copied,'{INSERTED}')
+  eq(#h.fx,1);eq(h.fx[1].guid,'{INSERTED}')
+end)
 
 test('TK FX Browser: Add FX and Replace FX use the chosen edition (start or show), else REAPER\'s browser; pending work ends when it is hidden', function()
   local h=dofile('tests/synthetic.lua').host();local Model=dofile('inspector/model.lua');local m=Model.new(h)
   tk_host(h,true,true);h.touched=h.a
-  assert(m:tk_installed('main') and m:tk_installed('mini') and not m:tk_installed('other'))
+  assert(m:tk_script_path('main') and m:tk_script_path('mini') and not m:tk_script_path('other'))
   local s=m:snapshot()
   -- Option off: REAPER's browser, and TK's state is never written
   h.commands={};local ok,why=m:add_fx(s);assert(ok);eq(why,nil);eq(h.commands[1],40271);eq(h.ext['TK_FX_BROWSER/visibility'],nil)
   -- Main chosen, not running (a stale saved "running" flag without a fresh heartbeat does not count): its action starts it
-  m.tk_fx_browser='main';h.ext['TK_FX_BROWSER/running']='true';h.ext['TK_FX_BROWSER/heartbeat']=tostring(h.clock-60)
+  m.custom_fx_browser=true;m.custom_fx_browser_path=m:tk_script_path('main');h.ext['TK_FX_BROWSER/running']='true';h.ext['TK_FX_BROWSER/heartbeat']=tostring(h.clock-60)
   h.commands={};ok,why=m:add_fx(s);assert(ok);eq(why,'main');eq(#h.commands,1);eq(h.commands[1],56001);eq(h.ext['TK_FX_BROWSER/visibility'],'visible')
   -- Mini chosen, running and hidden: shown through its flag, no action run, and the main edition is left alone
-  m.tk_fx_browser='mini';h.ext['TK_FX_BROWSER/visibility']='hidden'
+  m.custom_fx_browser_path=m:tk_script_path('mini');h.ext['TK_FX_BROWSER/visibility']='hidden'
   h.ext['TK_FX_BROWSER_MINI/running']='true';h.ext['TK_FX_BROWSER_MINI/heartbeat']=tostring(h.clock);h.ext['TK_FX_BROWSER_MINI/visibility']='hidden'
   h.commands={};ok,why=m:add_fx(s);assert(ok);eq(why,'mini');eq(#h.commands,0)
   eq(h.ext['TK_FX_BROWSER_MINI/visibility'],'visible');eq(h.ext['TK_FX_BROWSER/visibility'],'hidden')
@@ -3137,18 +3289,94 @@ test('TK FX Browser: Add FX and Replace FX use the chosen edition (start or show
   h.commands={};ok,why=m:add_fx(s);assert(ok);eq(why,nil);eq(h.commands[1],40271)
 end)
 
-test('TK FX Browser: the two Inspector menu entries are one remembered choice, greyed when that edition is not installed', function()
+test('Custom FX browser: picker validates without changing cancelled choices; enable, path and optional feedback persist independently', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local App=dofile('inspector/app.lua');tk_host(h,true,false);h.theme_file=REAPERTIPS
-  local app=App.new(h,g);assert(app:start());eq(app.view.model.tk_fx_browser,nil)
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|#Add FX with TK FX Browser Mini|Show last selected track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true))
-  g.menu=9;app:menu();eq(app.view.model.tk_fx_browser,'main');eq(h.ext['JustTheStrip/tk_fx_browser'],'main')
-  tk_host(h,true,true);g.menu=10;app:menu();eq(app.view.model.tk_fx_browser,'mini')
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Add FX with TK FX Browser|!Add FX with TK FX Browser Mini|Show last selected track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true))
-  app:stop();local again=App.new(h,g);assert(again:start());eq(again.view.model.tk_fx_browser,'mini')
-  g.menu=10;again:menu();eq(again.view.model.tk_fx_browser,nil);eq(h.ext['JustTheStrip/tk_fx_browser'],'')
-  g.menu=13;again:menu();assert(again.closed)
+  local app=App.new(h,g);assert(app:start());eq(app.view.model.custom_fx_browser,false)
+  local path=h.cache..'/Custom | browser.lua';local f=assert(io.open(path,'wb'));f:write('error("must only run via REAPER action")');f:close()
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use custom FX browser|Choose browser script...',1,true))
+  local picked=false;local candidate=path
+  h.GetUserFileNameForRead=function() return picked,candidate end
+  g.menu=10;app:menu();eq(app.view.model.custom_fx_browser_path,'')
+  picked=true;app:menu();eq(app.view.model.custom_fx_browser_path,path);eq(app.view.model.custom_fx_browser,true)
+  eq(h.ext['JustTheStrip/custom_fx_browser_path'],path);eq(h.ext['JustTheStrip/custom_fx_browser'],'1')
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('Custom / browser.lua',1,true),'filename cannot inject menu entries')
+  g.menu=11;app:menu();eq(app.view.model.custom_fx_browser_toggle,true)
+  for _,invalid in ipairs({path..'.txt',h.cache..'/missing.lua','relative.lua',path..'\n'}) do
+    candidate=invalid;g.menu=10;app:menu();eq(app.view.model.custom_fx_browser_path,path);eq(app.view.model.custom_fx_browser_toggle,true)
+  end
+  g.menu=9;app:menu();eq(app.view.model.custom_fx_browser,false)
+  g.menu=8;app:menu();eq(app.view.options.smart_freeze,true) -- unrelated edit must not erase the saved path/feedback
+  app:stop();local again=App.new(h,g);assert(again:start())
+  eq(again.view.model.custom_fx_browser,false);eq(again.view.model.custom_fx_browser_path,path);eq(again.view.model.custom_fx_browser_toggle,true)
+  g.menu=9;again:menu();eq(again.view.model.custom_fx_browser,true)
+  local other=path..'.eel';local script=assert(io.open(other,'wb'));script:close()
+  candidate=other;g.menu=10;again:menu();eq(again.view.model.custom_fx_browser_toggle,false)
+  eq(h.ext['JustTheStrip/custom_fx_browser_toggle'],'0');assert(os.remove(other))
+  g.menu=14;again:menu();assert(again.closed)
+  assert(os.remove(path))
+end)
+
+test('Custom FX browser: both legacy TK choices migrate once to a remembered absolute path without reviving disabled choices', function()
+  local fake=dofile('tests/synthetic.lua');local App=dofile('inspector/app.lua')
+  for _,which in ipairs({'main','mini'}) do
+    local h,g=fake.host(),fake.gfx();tk_host(h,true,true);h.theme_file=REAPERTIPS
+    h.ext['JustTheStrip/tk_fx_browser']=which
+    local app=App.new(h,g);assert(app:start())
+    local expected=app.view.model:tk_script_path(which)
+    eq(app.view.model.custom_fx_browser_path,expected);eq(app.view.model.custom_fx_browser,true)
+    eq(h.ext['JustTheStrip/custom_fx_browser_path'],expected);eq(h.ext['JustTheStrip/custom_fx_browser_migrated'],'1')
+    g.menu=9;app:menu();app:stop()
+    h.ext['JustTheStrip/tk_fx_browser']=which=='main' and 'mini' or 'main'
+    local again=App.new(h,g);assert(again:start());eq(again.view.model.custom_fx_browser,false)
+    eq(again.view.model.custom_fx_browser_path,expected);again:stop()
+  end
+  for _,choice in ipairs({'','bogus','0','main'}) do
+    local h,g=fake.host(),fake.gfx();tk_host(h,true,true);h.theme_file=REAPERTIPS
+    h.ext['JustTheStrip/tk_fx_browser']=choice
+    h.ext['JustTheStrip/migrated_from_reaper_inspector']='1'
+    h.ext['ReaperInspector/tk_fx_browser']='mini' -- an old stale saved choice must not return
+    if choice=='main' then h.ext['JustTheStrip/custom_fx_browser']='0' end
+    local app=App.new(h,g);assert(app:start());eq(app.view.model.custom_fx_browser,false)
+    eq(app.view.model.custom_fx_browser_path,'');app:stop()
+  end
+  -- A retained path/new setting is authoritative even if the old edition is still saved.
+  local h,g=fake.host(),fake.gfx();tk_host(h,true,true);h.theme_file=REAPERTIPS
+  h.ext['JustTheStrip/tk_fx_browser']='main';h.ext['JustTheStrip/custom_fx_browser_path']='/saved/missing.lua'
+  local app=App.new(h,g);assert(app:start());eq(app.view.model.custom_fx_browser,false)
+  eq(app.view.model.custom_fx_browser_path,'/saved/missing.lua');app:stop()
+  -- A missing old registration keeps the enabled intent, falls back natively, and does not later auto-pick another edition.
+  h,g=fake.host(),fake.gfx();tk_host(h,false,false);h.theme_file=REAPERTIPS;h.touched=h.a
+  h.ext['JustTheStrip/tk_fx_browser']='mini';app=App.new(h,g);assert(app:start())
+  eq(app.view.model.custom_fx_browser,true);eq(app.view.model.custom_fx_browser_path,'')
+  h.commands={};assert(app.view.model:add_fx(app.view.model:snapshot()));eq(h.commands[1],40271);app:stop()
+  tk_host(h,true,true);app=App.new(h,g);assert(app:start());eq(app.view.model.custom_fx_browser_path,'');app:stop()
+end)
+
+test('Custom FX browser: TK full and Mini retain their heartbeat/visibility protocols for pending Add-at-slot and Replace', function()
+  for _,which in ipairs({'main','mini'}) do
+    for _,operation in ipairs({'add','replace'}) do
+      for _,close in ipairs({'hidden','heartbeat'}) do
+        local h=dofile('tests/synthetic.lua').host();tk_host(h,true,true)
+        local m=dofile('inspector/model.lua').new(h);m.custom_fx_browser=true;m.custom_fx_browser_path=m:tk_script_path(which)
+        local section=which=='main' and 'TK_FX_BROWSER' or 'TK_FX_BROWSER_MINI'
+        h.ext[section..'/running']='true';h.ext[section..'/heartbeat']=tostring(h.clock);h.ext[section..'/visibility']='hidden'
+        local s=m:snapshot();h.commands={}
+        if operation=='add' then assert(m:fx_add_at_slot_start(s,4)) else assert(m:fx_replace_start(s,s.fx[1])) end
+        eq(#h.commands,0);eq(h.ext[section..'/visibility'],'visible')
+        local key=operation=='add' and 'pending_add' or 'pending_replace'
+        local function poll() if operation=='add' then return m:poll_add() else return m:poll_replace() end end
+        assert(not poll());assert(m[key].seen_open)
+        if close=='hidden' then h.ext[section..'/visibility']='hidden' else h.clock=h.clock+3 end
+        assert(not poll());eq(m[key],nil)
+        h.fx[#h.fx+1]={guid='{LATE}',name='Unrelated',enabled=true};assert(not poll());eq(#h.writes,0)
+        -- Even a live heartbeat cannot authorize a removed script path.
+        assert(os.remove(m.custom_fx_browser_path));h.touched=h.a;h.commands={}
+        h.ext[section..'/heartbeat']=tostring(h.clock);assert(m:add_fx(s));eq(h.commands[1],40271)
+      end
+    end
+  end
 end)
 
 -- Pointer-driven rig for the drag tests: a 180 pt panel (inspected strip + output strip), three FX, mouse positions in points.
@@ -4145,12 +4373,12 @@ test('keep last track: off by default; when on, an unselected track stays on sho
   h=fake.host();g=fake.gfx();local App=dofile('inspector/app.lua');local app=App.new(h,g);assert(app:start())
   eq(app.view.model.keep_last,false);h.selected=nil;app:frame();eq(app.view.snapshot,nil)
   g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Show last selected track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true))
-  g.menu=11;app:menu();eq(app.view.model.keep_last,true);eq(h.ext['JustTheStrip/keep_last_track'],'1')
+  g.menu=12;app:menu();eq(app.view.model.keep_last,true);eq(h.ext['JustTheStrip/keep_last_track'],'1')
   g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Show last selected track when none is selected|',1,true))
   h.selected=h.a;app:frame();h.selected=nil;app:frame();eq(app.view.snapshot.guid,'{A}');eq(h.ext['JustTheStrip/current_track_guid'],'{A}')
   app:stop()
   local again=App.new(h,g);assert(again:start());eq(again.view.model.keep_last,true)
-  g.menu=11;again:menu();eq(again.view.model.keep_last,false);eq(h.ext['JustTheStrip/keep_last_track'],'0');again:stop()
+  g.menu=12;again:menu();eq(again.view.model.keep_last,false);eq(h.ext['JustTheStrip/keep_last_track'],'0');again:stop()
   eq(#h.writes,0)
 end)
 
