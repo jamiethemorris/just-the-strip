@@ -121,7 +121,7 @@ function M:menu()
     or (model.custom_fx_browser_path or ''):match('([^/\\]+)$')) or ''
   name=name:gsub('[|<>!#%c]','/') -- action names are text, not gfx menu syntax
   local picker='Choose browser action...'..(name~='' and ' ('..name..')' or '')
-  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock Just the Strip|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..(model.custom_fx_browser and '!' or '')..'Use custom FX browser|'..picker..'|'..(model.custom_fx_browser_toggle and '!' or '')..'Use script toggle as running/closed (optional)|'..(keep and '!' or '')..'Show last selected track when none is selected|'..(esc and '!' or '')..'Escape closes Just the Strip|Close Just the Strip')
+  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock Just the Strip|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..(model.custom_fx_browser and '!' or '')..'Use custom FX browser|'..picker..'|'..(model.custom_fx_browser_toggle and '!' or '')..'Use script toggle as running/closed (optional)|'..(keep and '!' or '')..'Show last selected track when none is selected|'..(esc and '!' or '')..'Escape closes Just the Strip|'..(model.gang and '!' or '')..'Edit all selected tracks together|Close Just the Strip')
   if choice==1 then
     local nextdock=(d&1)~=0 and (d&(~1)) or (d|1)
     self.g.dock(nextdock);self:put('dock',nextdock,true);self.view.drag=nil
@@ -141,7 +141,8 @@ function M:menu()
   elseif choice==11 then self:set_browser_toggle(not model.custom_fx_browser_toggle)
   elseif choice==12 then self:set_keep_last_track(not keep)
   elseif choice==13 then self:set_escape_closes(not esc)
-  elseif choice==14 then self:stop() end
+  elseif choice==14 then self:set_gang(not model.gang)
+  elseif choice==15 then self:stop() end
 end
 function M:set_output(on)
   self.view.options.output_strip=on;self:put('output_strip',on and '1' or '0',true)
@@ -158,6 +159,10 @@ end
 -- Off unless chosen: with no track selected the strip shows "Select a track", as it always has.
 function M:set_keep_last_track(on)
   on=on==true;self.view.model.keep_last=on;self:put('keep_last_track',on and '1' or '0',true)
+end
+-- Off unless chosen: an edit on the inspected strip then also reaches the other selected tracks, as in REAPER's mixer.
+function M:set_gang(on)
+  on=on==true;self.view.model.gang=on;self.view.drag=nil;self:put('gang_selected',on and '1' or '0',true)
 end
 -- Off unless chosen: Escape is easy to hit by accident while the Inspector has keyboard focus.
 function M:set_escape_closes(on)
@@ -278,6 +283,7 @@ function M:start()
     smart_freeze=self:get('smart_freeze')=='1',set_smart_freeze=function(on) self:set_smart_freeze(on) end})
   self:restore_browser()
   self.view.model.keep_last=self:get('keep_last_track')=='1'
+  self.view.model.gang=self:get('gang_selected')=='1'
   self.escape_closes=self:get('escape_closes')=='1'
   self:put('error',err or '');self:receipt('running');return true
 end

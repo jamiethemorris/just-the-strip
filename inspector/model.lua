@@ -113,7 +113,7 @@ function M:read(p,t,guid)
   s.master=r.GetMasterTrack~=nil and r.GetMasterTrack(p)==t
   s.parent=not s.master and r.GetParentTrack and r.GetParentTrack(t) or nil
   for _,k in ipairs({'D_VOL','D_PAN','D_WIDTH','D_DUALPANL','D_DUALPANR','D_PANLAW','B_MUTE','I_SOLO','B_PHASE','I_RECARM','I_RECMON','IP_TRACKNUMBER','I_RECINPUT',
-    'I_PANMODE','I_AUTOMODE','I_FXEN','I_RECMODE','B_MAINSEND','I_MIDIHWOUT'}) do
+    'I_PANMODE','I_AUTOMODE','I_FXEN','I_RECMODE','B_MAINSEND','I_MIDIHWOUT','B_SOLO_DEFEAT','I_RECMONITEMS'}) do
     s[k]=r.GetMediaTrackInfo_Value(t,k)
   end
   local empty_slots,empty_avail=self:fx_empty_slots_state()
@@ -145,6 +145,7 @@ function M:read(p,t,guid)
     local dest=self:send_dest(t,i)
     local dest_num=dest and self:is_track(p,dest) and math.floor(r.GetMediaTrackInfo_Value(dest,'IP_TRACKNUMBER') or 0) or nil
     s.sends[#s.sends+1]={kind='send',index=i,name=n,dest=dest,dest_num=dest_num,
+      color=dest_num and r.GetTrackColor(dest) or nil, -- (the destination's colour: the level bar in the send's cell)
       volume=r.GetTrackSendInfo_Value(t,0,i,'D_VOL'),mute=r.GetTrackSendInfo_Value(t,0,i,'B_MUTE')~=0}
   end
   s.freeze=math.floor(r.GetMediaTrackInfo_Value(t,'I_FREEZECOUNT') or 0) -- how many freezes the track holds (0: not frozen)
@@ -193,28 +194,122 @@ function M:edit(token,label,fn)
   if result~=false then r.TrackList_AdjustWindows(false);r.UpdateArrange() end
   return result~=false
 end
-local bounds={D_VOL={0,MAX_GAIN},D_PAN={-1,1},D_PANLAW={-1,2.5},I_PANMODE={-1,6},B_MUTE={0,1},I_SOLO={0,1},B_PHASE={0,1},I_RECARM={0,1},I_RECMON={0,2},
+local bounds={D_VOL={0,MAX_GAIN},D_PAN={-1,1},D_PANLAW={-1,2.5},I_PANMODE={-1,6},B_MUTE={0,1},I_SOLO={0,2},B_SOLO_DEFEAT={0,1},I_RECMONITEMS={0,1},B_PHASE={0,1},I_RECARM={0,1},I_RECMON={0,2},
   I_FXEN={0,1},B_MAINSEND={0,1},I_AUTOMODE={0,5},I_RECMODE={0,16},I_RECINPUT={-1,8191}}
 local pan={D_PAN=true,D_WIDTH=true,D_DUALPANL=true,D_DUALPANR=true}
 for k in pairs(pan) do bounds[k]={-1,1} end
-function M:set(token,key,value)
-  if not bounds[key] or type(value)~='number' or value~=value or math.abs(value)==math.huge or not self:valid(token) then return false end
-  if pan[key] then
-    local mode=self.r.GetMediaTrackInfo_Value(token.track,'I_PANMODE')
-    if mode~=token.I_PANMODE or (key=='D_PAN' and mode==6) or (key=='D_WIDTH' and mode~=5)
-      or ((key=='D_DUALPANL' or key=='D_DUALPANR') and mode~=6) then return false end
-  end
+-- Whether `key` can be written on a track in pan mode `mode` (a pan control only exists in its own mode).
+local function pan_allowed(key,mode)
+  if key=='D_PAN' then return mode~=6 end
+  if key=='D_WIDTH' then return mode==5 end
+  if key=='D_DUALPANL' or key=='D_DUALPANR' then return mode==6 end
+  return true
+end
+local function fit(key,value)
   value=clamp(value,bounds[key][1],bounds[key][2])
   if key~='D_VOL' and key~='D_PANLAW' and not pan[key] then value=math.floor(value) end
-  local r=self.r
-  if r.GetMediaTrackInfo_Value(token.track,key)==value then return true end
-  return self:edit(token,key,function() return r.SetMediaTrackInfo_Value(token.track,key,value) end)
+  return value
 end
-local toggles={B_MUTE=true,I_SOLO=true,B_PHASE=true,I_RECARM=true,I_RECMON=true,I_FXEN=true,B_MAINSEND=true}
+-- Optional (self.gang, off unless chosen): the other selected tracks, which then take the inspected strip's edits too.
+-- Never for the output strip, nor for a track kept on show while nothing is selected.
+function M:followers(token)
+  local r,out=self.r,{}
+  if not self.gang or token.owner or self.held or not r.CountSelectedTracks then return out end
+  for i=0,r.CountSelectedTracks(token.project)-1 do
+    local t=r.GetSelectedTrack(token.project,i)
+    if t and t~=token.track and self:is_track(token.project,t) then out[#out+1]=t end
+  end
+  return out
+end
+-- Taken when a fader or pan drag starts: where the dragged control and each follower's stood. The drag then moves the
+-- followers by the same amount (decibels for volume, pan units for the pans) from there, so their offsets survive even a
+-- pass through -inf. Its list is the drag's whole company (empty when nobody follows): a track selected later does not
+-- join, and one deselected meanwhile drops out.
+function M:gang_start(token,key)
+  local r,list=self.r,{}
+  if key~='D_VOL' and not pan[key] then return nil end
+  for _,t in ipairs(self:followers(token)) do
+    list[#list+1]={track=t,guid=r.GetTrackGUID(t),initial=r.GetMediaTrackInfo_Value(t,key)}
+  end
+  return {key=key,lead=r.GetMediaTrackInfo_Value(token.track,key),list=list}
+end
+-- What a follower gets for the inspected track's new `value`: the same move from where it stood (a drag), else the same
+-- value. Nil: left as it is (a fader dragged up from -inf has no amount in decibels to pass on).
+local function follow_value(key,value,gang,f)
+  if not gang then return value end
+  if key~='D_VOL' then return f.initial+(value-gang.lead) end
+  if gang.lead>0 then return f.initial*value/gang.lead end
+  return nil
+end
+-- `gang` is M:gang_start's result while dragging; without it the other selected tracks (when the option is on) get the same value.
+function M:set(token,key,value,gang)
+  if not bounds[key] or type(value)~='number' or value~=value or math.abs(value)==math.huge or not self:valid(token) then return false end
+  local r=self.r
+  if pan[key] then
+    local mode=r.GetMediaTrackInfo_Value(token.track,'I_PANMODE')
+    if mode~=token.I_PANMODE or not pan_allowed(key,mode) then return false end
+  end
+  value=fit(key,value)
+  local writes={}
+  if r.GetMediaTrackInfo_Value(token.track,key)~=value then writes[1]={token.track,value} end
+  if gang and gang.key~=key then gang=nil end
+  local selected,others={},{}
+  for _,t in ipairs(self:followers(token)) do
+    selected[t]=true
+    if not gang then others[#others+1]={track=t} end
+  end
+  if gang then others=gang.list end
+  for _,f in ipairs(others) do
+    local t=f.track
+    local same=selected[t] and (not f.guid or r.GetTrackGUID(t)==f.guid)
+    if same and (not pan[key] or pan_allowed(key,r.GetMediaTrackInfo_Value(t,'I_PANMODE'))) then
+      local v=follow_value(key,value,gang,f)
+      if v~=nil then v=fit(key,v) end
+      if v~=nil and r.GetMediaTrackInfo_Value(t,key)~=v then writes[#writes+1]={t,v} end
+    end
+  end
+  if #writes==0 then return true end
+  return self:edit(token,key,function()
+    local ok=true
+    for _,w in ipairs(writes) do ok=r.SetMediaTrackInfo_Value(w[1],key,w[2]) and ok end
+    return ok
+  end)
+end
+local toggles={B_MUTE=true,I_SOLO=true,B_PHASE=true,I_RECARM=true,I_RECMON=true,I_FXEN=true,B_MAINSEND=true,B_SOLO_DEFEAT=true,I_RECMONITEMS=true}
 function M:toggle(token,key)
   if not self:valid(token) or not toggles[key] then return false end
   local v=self.r.GetMediaTrackInfo_Value(token.track,key)
   return self:set(token,key,key=='I_RECMON' and (v+1)%3 or (v==0 and 1 or 0))
+end
+-- The mute and solo buttons' menu entries that reach other tracks, in one undo step: 'only' (this track on, every other
+-- off), 'others' (this track off, every other on) and 'clear' (all off). The master is not among them.
+function M:exclusive(token,key,mode)
+  if (key~='B_MUTE' and key~='I_SOLO') or not self:valid(token) or token.master then return false end
+  local r=self.r
+  local this,rest
+  if mode=='only' then this,rest=1,0 elseif mode=='others' then this,rest=0,1 elseif mode=='clear' then this,rest=0,0 else return false end
+  local writes={}
+  for i=0,r.CountTracks(token.project)-1 do
+    local t=r.GetTrack(token.project,i)
+    local now=t and r.GetMediaTrackInfo_Value(t,key)
+    local want=t==token.track and this or rest
+    -- (a track that is already soloed keeps its kind of solo)
+    if t and (now~=0)~=(want~=0) then writes[#writes+1]={t,want} end
+  end
+  if #writes==0 then return true end
+  return self:edit(token,key,function()
+    for _,w in ipairs(writes) do r.SetMediaTrackInfo_Value(w[1],key,w[2]) end
+  end)
+end
+-- One of REAPER's own context menus for the inspected track ('track_panel', 'track_input', 'track_routing'), at the pointer.
+-- Only for the selected track on show: those menus' entries may act on the selection, which the output strip's track and a
+-- track kept on show are not part of. False: the caller shows its own menu instead.
+function M:native_menu(token,name)
+  local r=self.r
+  if not r.ShowPopupMenu or not r.GetMousePosition or not self:valid(token) or token.owner or token.master or self.held then return false end
+  local x,y=r.GetMousePosition()
+  r.ShowPopupMenu(name,math.floor(x or 0),math.floor(y or 0),nil,token.track)
+  return true
 end
 -- "Master track: Toggle stereo/mono (L+R)", the action behind the mixer's master mono button.
 function M:master_mono(token)

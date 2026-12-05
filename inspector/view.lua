@@ -16,6 +16,37 @@ local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
 local function inside(h,x,y) return h and x>=h.x and y>=h.y and x<h.x+h.w and y<h.y+h.h end
 local function db(g) return g>0 and 20*math.log(g,10) or -150 end
 local function gaintext(g) return g<=0 and '-inf' or ('%.2f'):format(db(g)) end
+local function pan_label(v)
+  local pct=math.floor(math.abs(v)*100+.5)
+  return pct==0 and 'center' or (pct..'%'..(v<0 and 'L' or 'R'))
+end
+-- What a typed value means. Volume: decibels ("-6", "+3 dB", "-inf"). Pan: "30L", "L30", "30% right", "center", or -100..100.
+-- Width: a percentage ("85W", "-100"). Nil when the text is none of these.
+local function number_in(t)
+  local n=tonumber((t:gsub(',','.')))
+  if n and n==n and math.abs(n)~=math.huge then return n end
+end
+function M.parse_gain(text)
+  local t=tostring(text):lower():gsub('%s',''):gsub('db$','')
+  if t=='-inf' or t=='inf' or t=='-infinity' or t=='off' then return 0 end
+  local n=number_in(t)
+  return n and 10^(n/20) or nil
+end
+function M.parse_pan(text)
+  local t=tostring(text):lower():gsub('[%s%%]',''):gsub('left','l'):gsub('right','r')
+  if t=='c' or t=='center' or t=='centre' then return 0 end
+  local side,n=t:match('^([lr])(.+)$')
+  if not side then n,side=t:match('^(.-)([lr])$') end
+  n=number_in(side and n or t)
+  if not n or (side and n<0) or math.abs(n)>100 then return nil end
+  return (side=='l' and -n or n)/100
+end
+function M.parse_width(text)
+  local t=tostring(text):lower():gsub('[%s%%w]','')
+  local n=number_in(t)
+  if not n or math.abs(n)>100 then return nil end
+  return n/100
+end
 local function luma(c) return .212*c[1]+.701*c[2]+.087*c[3] end
 local function mul(c,k) return {c[1]*k,c[2]*k,c[3]*k} end
 -- The theme's "tint track name" rule: desaturate the track colour, then lift it to a readable brightness.
@@ -225,6 +256,78 @@ function M:rename(s)
   local ok,name=r.GetUserInputs('Rename track',1,'Track name:,extrawidth=220,separator=\n',current)
   if ok and name~=current then self.model:rename(s,name) end
 end
+-- Right-click menus of the strip's own buttons, for the controls whose layouts give them none: REAPER's own menu where
+-- scripts can open it (the track menu on the name, the record menu on arm and input), else the
+-- same choices its buttons offer. A control REAPER gives no menu keeps the strip's options menu.
+function M:mute_menu(s)
+  local m=self.model
+  local items={{'Mute',function() m:toggle(s,'B_MUTE') end,checked=s.B_MUTE~=0}}
+  if not s.master then
+    items[#items+1]={'Mute all others',function() m:exclusive(s,'B_MUTE','others') end}
+    items[#items+1]={'Mute exclusive (unmute all others)',function() m:exclusive(s,'B_MUTE','only') end}
+    items[#items+1]={''};items[#items+1]={'Unmute all tracks',function() m:exclusive(s,'B_MUTE','clear') end}
+  end
+  self:menu(items)
+end
+function M:solo_menu(s)
+  local m=self.model;local solo=math.floor(s.I_SOLO or 0)
+  local function mode(v) return function() m:set(s,'I_SOLO',solo==v and 0 or v) end end
+  self:menu({{'Solo in place',mode(2),checked=solo==2},{'Solo (ignore routing)',mode(1),checked=solo==1},
+    {'Solo exclusive (unsolo all others)',function() m:exclusive(s,'I_SOLO','only') end},{''},
+    {'Solo defeat',function() m:toggle(s,'B_SOLO_DEFEAT') end,checked=(s.B_SOLO_DEFEAT or 0)~=0},{''},
+    {'Unsolo all tracks',function() m:exclusive(s,'I_SOLO','clear') end}})
+end
+function M:monitor_menu(s)
+  local m=self.model;local mon=math.floor(s.I_RECMON or 0)
+  local items={}
+  for i,label in ipairs({'Monitor input: off','Monitor input: on','Monitor input: tape auto style'}) do
+    items[#items+1]={label,function() m:set(s,'I_RECMON',i-1) end,checked=mon==i-1}
+  end
+  items[#items+1]={''}
+  items[#items+1]={'Monitor track media when recording',function() m:toggle(s,'I_RECMONITEMS') end,checked=(s.I_RECMONITEMS or 0)~=0}
+  self:menu(items)
+end
+function M:recmode_menu(s)
+  local m=self.model;local rm=math.floor(s.I_RECMODE or 0);local items={}
+  for _,mode in ipairs(RECMODES) do items[#items+1]={mode[2],function() m:set(s,'I_RECMODE',mode[1]) end,checked=rm==mode[1]} end
+  self:menu(items)
+end
+function M:automode_menu(s)
+  local m=self.model;local mode=math.floor(s.I_AUTOMODE or 0);local items={}
+  for i,label in ipairs(AUTOMODES) do items[#items+1]={label,function() m:set(s,'I_AUTOMODE',i-1) end,checked=mode==i-1} end
+  self:menu(items)
+end
+function M:record_menu(s)
+  if self.model:native_menu(s,'track_input') then return end
+  local m=self.model;local mon=math.floor(s.I_RECMON or 0);local rm=math.floor(s.I_RECMODE or 0)
+  local items={{'Record armed',function() m:toggle(s,'I_RECARM') end,checked=s.I_RECARM~=0},{''}}
+  for i,label in ipairs({'Monitor input: off','Monitor input: on','Monitor input: tape auto style'}) do
+    items[#items+1]={label,function() m:set(s,'I_RECMON',i-1) end,checked=mon==i-1}
+  end
+  items[#items+1]={''}
+  for _,mode in ipairs(RECMODES) do items[#items+1]={mode[2],function() m:set(s,'I_RECMODE',mode[1]) end,checked=rm==mode[1]} end
+  self:menu(items)
+end
+local CONTROL_MENUS={
+  B_MUTE=function(v,s) v:mute_menu(s) end,
+  I_SOLO=function(v,s) if not s.master then v:solo_menu(s) else return false end end,
+  I_RECMON=function(v,s) v:monitor_menu(s) end,
+  I_RECARM=function(v,s) v:record_menu(s) end,
+  I_RECINPUT=function(v,s) if not v.model:native_menu(s,'track_input') then v:input_menu(s) end end,
+  I_RECMODE=function(v,s) v:recmode_menu(s) end,
+  I_AUTOMODE=function(v,s) v:automode_menu(s) end,
+  FX=function(v,s) v:fx_menu(s) end,
+  name=function(v,s) return v.model:native_menu(s,'track_panel') end,
+}
+-- Opens the menu of the control under a right click that brought none of its own. False: there is none for it.
+function M:control_menu(hit)
+  local out=hit.id:sub(1,4)=='out:'
+  local id=out and hit.id:sub(5) or hit.id
+  local s=out and self.out_snapshot or self.snapshot
+  local open=CONTROL_MENUS[id]
+  if not open or not s or not self.model:valid(s) then return false end
+  return open(out and self.out or self,s)~=false
+end
 function M:output_enabled() return self.options.output_strip~=false end
 function M:px(v) return math.floor(v*self.scale+.5) end
 function M:pxx(v) return self:px(v+self.ox) end -- horizontal position inside the current strip
@@ -242,6 +345,49 @@ function M:text(text,x,y,w,h,c,font,align)
   if align==2 then flags=6 elseif align==1 and g.measurestr(text)<=w*s then flags=5 end
   g.set(c[1]/255,c[2]/255,c[3]/255,(c[4] or 255)/255);g.x=self:pxx(x);g.y=self:pxy(y)
   g.drawstr(text,flags,self:pxx(x+w),self:pxy(y+h));g.a=1
+  local e=self.root.typing
+  self.root.typing=nil -- (the mark is for the very next text only)
+  if e and e.view==self and e.shows(text) then
+    -- the hit is the text itself, not its box: what is beside it keeps its own clicks
+    local tw,th=g.measurestr(text);tw,th=math.min(w,tw/s),math.min(h,(th or h*s)/s)
+    local tx=flags==5 and x+(w-tw)/2 or flags==6 and x+w-tw or x
+    local hit=self:hit('type:'..e.kind,tx-1,y+(h-th)/2,tw+2,th)
+    hit.late=true
+    hit.double=function() self:enter_value(e.token,e.kind) end
+  end
+end
+-- Marks the next text drawn as `kind`'s value (the volume readout, a pan or width label): double-clicking it asks for
+-- an exact one. Only if it says that value, so a layout that leaves the label out on a short strip marks nothing else.
+function M:typed(kind,token)
+  local shows
+  if kind=='D_VOL' then
+    local now=gaintext(token.D_VOL)
+    shows=function(text) return text:find(now,1,true)~=nil end
+  elseif kind=='D_WIDTH' then
+    shows=function(text) return text:match('^%-?%d+[W%%]$')~=nil end
+  else
+    local now=pan_label(clamp(token[kind] or 0,-1,1))
+    shows=function(text) return text==now end
+  end
+  self.root.typing={view=self,kind=kind,token=token,shows=shows}
+end
+local ENTRY={D_VOL={'Volume','Volume (dB):'},D_PAN={'Pan','Pan (30L, 30R, center):'},D_WIDTH={'Width','Width (%):'},
+  D_DUALPANL={'Left pan','Pan (30L, 30R, center):'},D_DUALPANR={'Right pan','Pan (30L, 30R, center):'}}
+-- REAPER offers scripts no in-place text field, so an exact value is asked for in its small input dialog, as renaming is.
+function M:enter_value(token,kind)
+  local r,e=self.r,ENTRY[kind]
+  if not e or not r.GetUserInputs or not self.model:valid(token) then return end
+  self.root.drag=nil
+  local current
+  if kind=='D_VOL' then current=gaintext(token.D_VOL)
+  elseif kind=='D_WIDTH' then current=('%d'):format(math.floor(token.D_WIDTH*100+.5))
+  else current=pan_label(token[kind]) end
+  local ok,text=r.GetUserInputs(e[1],1,e[2]..',extrawidth=60',current)
+  if not ok or text==current then return end
+  local value
+  if kind=='D_VOL' then value=M.parse_gain(text) elseif kind=='D_WIDTH' then value=M.parse_width(text) else value=M.parse_pan(text) end
+  if value==nil then self:note('Could not read "'..tostring(text)..'" as a value');return end
+  self.model:set(token,kind,value)
 end
 function M:hit(id,x,y,w,h,action,menu)
   id=self.prefix..id -- hits are stored in panel coordinates; strips draw in their own
@@ -473,6 +619,12 @@ function M:draw(s)
   end
   if self.bitmaps then self.bitmaps.oy_px=0 end
   self.ox=0;self.oy=0;self.mx=raw_mx;self.my=raw_my
+  -- A value's text is clicked before whatever control it is printed on.
+  self.typing=nil
+  local under,over={},{}
+  for _,hit in ipairs(self.order) do local list=hit.late and over or under;list[#list+1]=hit end
+  for _,hit in ipairs(over) do under[#under+1]=hit end
+  self.order=under
   if self.item_panel and self.item_panel.draw_overlay then self.item_panel:draw_overlay(W,H) end
   local status=self.options.status
   if (not status or status=='') and self.theme and self.theme.error then status=self.theme.error end
@@ -499,10 +651,6 @@ function M:pointer(s,kx,ky,size,color,thin,value)
     for o=-hw+.5,hw-.5 do g.line(x1-dy*o,y1+dx*o,x2-dy*o,y2+dx*o,1) end
   end
   g.a=1
-end
-local function pan_label(v)
-  local pct=math.floor(math.abs(v)*100+.5)
-  return pct==0 and 'center' or (pct..'%'..(v<0 and 'L' or 'R'))
 end
 local PAN_MODES={{'Project default',-1},{'Classic 3.x balance',0},{'Stereo balance / mono pan',3},{'Stereo pan',5},{'Dual pan',6}}
 local PAN_LAWS={{'Project default',-1},{'+0.0 dB',1},{ '-2.5 dB',10^(-2.5/20)},{'-3.0 dB',10^(-3/20)},{'-4.5 dB',10^(-4.5/20)},
@@ -596,7 +744,7 @@ function M:pan_pair(s,W,y,labelY,c,default7)
         self:rect(cx-3,yy,6,9,{170,170,170})
       end
       self:pan_hit(s,key,x,yy,w,10,w-10)
-      if labelY then self:text(pan_label(value),(i-1)*W/2,labelY,W/2,13,c,'main',1) end
+      if labelY then self:typed(key,s);self:text(pan_label(value),(i-1)*W/2,labelY,W/2,13,c,'main',1) end
     end
     return
   end
@@ -631,7 +779,7 @@ function M:pan_pair(s,W,y,labelY,c,default7)
     self:pan_hit(s,key,cx-hitW/2,y-1,hitW,22)
     if labelY then
       local label=i==1 and pan_label(s[key]) or ('%dW'):format(math.floor(s[key]*100+.5))
-      self:text(label,(i-1)*W/2,labelY,W/2,13,c,'main',1)
+      self:typed(key,s);self:text(label,(i-1)*W/2,labelY,W/2,13,c,'main',1)
     end
   end
 end
@@ -688,7 +836,7 @@ function M:lower2(s,W,H,c)
   else
     self:sprite('mcp_pan_knob_large',0,kx,ky,24,24)
     self:pointer(s,kx,ky)
-    if labels then self:text(pan_label(s.D_PAN),0,ky+24,w,18,ptext,'main',1) end
+    if labels then self:typed('D_PAN',s);self:text(pan_label(s.D_PAN),0,ky+24,w,18,ptext,'main',1) end
     self:pan_hit(s,'D_PAN',kx-2,ky-2,28,labels and 40 or 28)
   end
   local function dropdown(x,y,dw)
@@ -722,7 +870,7 @@ function M:lower2(s,W,H,c)
   local meter=rest>=14
   local fxl=meter and rest or math.max(2,(col-21)/2)
   local ftop,fbot=S+23,B
-  self:text(gaintext(s.D_VOL),fxl-14,S+3,49,20,th.version>1 and {200,200,200} or {100,100,100},'main',1)
+  self:typed('D_VOL',s);self:text(gaintext(s.D_VOL),fxl-14,S+3,49,20,th.version>1 and {200,200,200} or {100,100,100},'main',1)
   if meter then
     local mp=math.floor(math.min((rest-2)*.09,pad))
     self:meter(s,{x=1+mp,y=ftop,w=rest-2-2*mp,h=SH-23},c.colors)
@@ -832,7 +980,7 @@ function M:lower3(s,W,H,c)
     if s.I_PANMODE==5 or s.I_PANMODE==6 then
       self:pan_pair(s,W,ky,verbose and Y1+2 or nil,ptext,true)
     else
-      if verbose then self:text(pan_label(s.D_PAN),6,Y1+2,W-12,16,ptext,'main',1) end
+      if verbose then self:typed('D_PAN',s);self:text(pan_label(s.D_PAN),6,Y1+2,W-12,16,ptext,'main',1) end
       self:pan_knob7(s,W/2,ky+10)
       self:pan_hit(s,'D_PAN',kx-2,ky-2,24,24)
     end
@@ -841,7 +989,7 @@ function M:lower3(s,W,H,c)
   -- Meter, fader, record arm and monitor
   local lab=verbose and 20 or 0
   local dw=W-bw
-  if verbose then self:text((s.D_VOL>0 and db(s.D_VOL)>=0 and '+' or '')..gaintext(s.D_VOL)..'dB',0,D+6,dw,14,grey(150),'main',1) end
+  if verbose then self:typed('D_VOL',s);self:text((s.D_VOL>0 and db(s.D_VOL)>=0 and '+' or '')..gaintext(s.D_VOL)..'dB',0,D+6,dw,14,grey(150),'main',1) end
   local my,mh=D+6+lab,(B-D)-36-lab
   local mw=dw-32
   local showvals=(s.I_RECARM~=0 and P('LayoutA-mcpMeterValsRecarm',1) or P('LayoutA-mcpMeterValsSel',0))~=0
@@ -986,22 +1134,22 @@ function M:lowertk(s,W,H,c)
   end
   if pm==6 then
     slider('D_DUALPANL',6,PY+17,W-12,10,s.D_DUALPANL,3.5);slider('D_DUALPANR',6,PY+27,W-12,10,s.D_DUALPANR,3.5)
-    self:text(pan_label(s.D_DUALPANL),12,PY+6,W/2-12,14,text,'main',0)
-    self:text(pan_label(s.D_DUALPANR),W/2,PY+6,W/2-12,14,text,'main',2)
+    self:typed('D_DUALPANL',s);self:text(pan_label(s.D_DUALPANL),12,PY+6,W/2-12,14,text,'main',0)
+    self:typed('D_DUALPANR',s);self:text(pan_label(s.D_DUALPANR),W/2,PY+6,W/2-12,14,text,'main',2)
   elseif pm==5 then
     local half=(W-12)/2
     slider('D_PAN',6,PY+16,half,20,s.D_PAN,8.5);slider('D_WIDTH',6+half,PY+16,half,20,s.D_WIDTH,8.5)
-    self:text(pan_label(s.D_PAN),12,PY+6,W/2-12,14,text,'main',0)
+    self:typed('D_PAN',s);self:text(pan_label(s.D_PAN),12,PY+6,W/2-12,14,text,'main',0)
     self:text(('%dW'):format(math.floor(s.D_WIDTH*100+.5)),W/2,PY+6,W/2-12,14,text,'main',2)
   else
     slider('D_PAN',6,PY+16,W-12,20,s.D_PAN,8.5)
-    self:text(pan_label(s.D_PAN),6,PY+6,W-12,14,text,'main',1)
+    self:typed('D_PAN',s);self:text(pan_label(s.D_PAN),6,PY+6,W-12,14,text,'main',1)
   end
 
   -- Fader box: meter, fader on its line, record arm and monitor under them (the master: its volume above, no record row)
   local mx,my=mt and 8 or 10,mt and D+24 or D+10
   local mw,mh=W-70,mt and DH-32 or DH-42
-  if mt then self:text(gaintext(s.D_VOL)..(s.D_VOL>0 and 'dB' or ''),0,D+6,W-32,18,ink(tk.master_vol),'main',1) end
+  if mt then self:typed('D_VOL',s);self:text(gaintext(s.D_VOL)..(s.D_VOL>0 and 'dB' or ''),0,D+6,W-32,18,ink(tk.master_vol),'main',1) end
   if mw>=10 and mh>25 then
     -- REAPER's meter (measured): a 12.5 pt readout box in the clip indicator's unlit colour, then the lanes, the theme's unlit colour every
     -- other device row over its well; the mute glyph sits in the box. The master's (measured): its scale (+6 to -62 dB) runs from the box's
@@ -1442,7 +1590,7 @@ function M:lowerfx(s,W,H,c)
   end
   local voltext=gaintext(s.D_VOL)
   if s.master then
-    readout(voltext,6,Y(87),45,21,'mcp_vol_label')
+    self:typed('D_VOL',s);readout(voltext,6,Y(87),45,21,'mcp_vol_label')
     button('MONO',s.mono and 'mono' or 'stereo',12,Y(138),35,25,function() m:master_mono(s) end)
   else
     art('recinput',0,7,Y(84),80+d,25)
@@ -1450,7 +1598,7 @@ function M:lowerfx(s,W,H,c)
     self:hit('I_RECINPUT',7,Y(84),80+d,25,function() self:input_menu(s) end)
     button('INFX',(s.recfx or 0)>0 and 'fx_in_norm' or 'fx_in_empty',87+d,Y(84),30,25,function() m:open_input_fx(s) end)
     button('I_RECMON',s.I_RECMON==2 and 'monitor_auto' or s.I_RECMON==1 and 'monitor_on' or 'monitor_off',9,Y(109),106+d,25,function() m:toggle(s,'I_RECMON') end)
-    readout(voltext,7,Y(144),44,21,'mcp_vol_label')
+    self:typed('D_VOL',s);readout(voltext,7,Y(144),44,21,'mcp_vol_label')
   end
 
   -- Pan and width: a text readout over a bar-shaped frame stack
@@ -1461,6 +1609,7 @@ function M:lowerfx(s,W,H,c)
     if not (bm and (bm:stack('mcp_'..stack,(value+1)/2,kx+self.ox,y,36,21,self.scale) or bm:stack('tcp_'..stack,(value+1)/2,kx+self.ox,y,36,21,self.scale))) then
       self:rect(kx,y+15,36,3,{0,0,0});self:rect(kx+17+value*16,y+13,2,7,{110,170,170})
     end
+    if live then self:typed(key,s) end
     self:text(label,kx-1,labely+5,38,14,grey,'main',1)
     if live then self:pan_hit(s,key,kx,y,36,21,36) end
   end
@@ -1617,7 +1766,7 @@ function M:lowermd(s,W,H,c)
   local x0=s.master and 13 or math.floor(W*.33*self.scale)/self.scale-12 -- REAPER drops the fraction of a pixel
   local lx=s.master and 10.5 or W*.33-14.5
   image('mcp_vol_label',lx,T+110,30,16)
-  self:text(gaintext(s.D_VOL),lx,T+110,30,16,dark,'main',1)
+  self:typed('D_VOL',s);self:text(gaintext(s.D_VOL),lx,T+110,30,16,dark,'main',1)
   local function bar(key,stack,y)
     local a=bm and bm:get(stack,true)                     -- frames are 15 image pixels tall at any display scale
     if not (a and bm:stack(stack,(clamp(s[key] or 0,-1,1)+1)/2,x0+self.ox,y,25,17,self.scale,15/a.scale)) then
@@ -1715,12 +1864,12 @@ function M:lowercsix(s,W,H,c)
       if not (bm and bm:draw(thumb,0,cx-tw/2+self.ox,y+4.5-th/2,nil,nil,self.scale,true)) then self:rect(cx-3,y,6,9,{170,170,170}) end
       self:pan_hit(s,key,x,y-1,w,10,w-tw)
     end
-    label(pan_label(s.D_DUALPANL),19+d/2,Y(34),40,9);label(pan_label(s.D_DUALPANR),7,Y(66),63+d,9)
+    self:typed('D_DUALPANL',s);label(pan_label(s.D_DUALPANL),19+d/2,Y(34),40,9);self:typed('D_DUALPANR',s);label(pan_label(s.D_DUALPANR),7,Y(66),63+d,9)
   elseif pm==5 then
     knob('D_PAN','pan','pan_knob_stack',10+d/2,s.D_PAN);knob('D_WIDTH','width','wid_knob_stack',43+d/2,s.D_WIDTH)
-    label(pan_label(s.D_PAN),5+d/2,Y(63),35,10);label(('%dW'):format(math.floor(s.D_WIDTH*100+.5)),43+d/2,Y(64),30,9)
+    self:typed('D_PAN',s);label(pan_label(s.D_PAN),5+d/2,Y(63),35,10);self:typed('D_WIDTH',s);label(('%dW'):format(math.floor(s.D_WIDTH*100+.5)),43+d/2,Y(64),30,9)
   else
-    knob('D_PAN','pan','pan_knob_stack',26+d/2,s.D_PAN);label(pan_label(s.D_PAN),21+d/2,Y(63),35,10)
+    knob('D_PAN','pan','pan_knob_stack',26+d/2,s.D_PAN);self:typed('D_PAN',s);label(pan_label(s.D_PAN),21+d/2,Y(63),35,10)
   end
 
   -- Input rows; the master has none, and its mono/stereo switch takes their place
@@ -1747,7 +1896,7 @@ function M:lowercsix(s,W,H,c)
   local mw,mh=21+d,L-208
   self.layout={T=T,S=Y(134),B=Y(L-47),L=L,meter=mw>=6}
   image('mcp_vol_label',1,Y(134),47+d,20)
-  self:text(gaintext(s.D_VOL),1,Y(134),33+d,20,sel and cs.vol_sel or cs.vol or {210,210,210},'bold',2)
+  self:typed('D_VOL',s);self:text(gaintext(s.D_VOL),1,Y(134),33+d,20,sel and cs.vol_sel or cs.vol or {210,210,210},'bold',2)
   if mw>=6 then
     local y0=Y(157)
     self:rect(6,y0+mh*6/68,mw,mh*62/68,{255,255,255,5})
@@ -1888,7 +2037,7 @@ function M:lowerfm(s,W,H,c)
     end
     self:pan_hit(s,'D_PAN',7,T+124,20,20)
     if not art('pan_labelbg',0,29,T+124,44,20) then self:rect(29,T+124,44,20,{45,45,45}) end
-    self:text(pan_label(s.D_PAN),29,T+124,44,20,{150,150,150},'main',1)
+    self:typed('D_PAN',s);self:text(pan_label(s.D_PAN),29,T+124,44,20,{150,150,150},'main',1)
   end
 
   -- Lower card: meter (the scale only, until there is signal), fader on its groove, volume readout
@@ -1913,7 +2062,7 @@ function M:lowerfm(s,W,H,c)
   image('mcp_main_fadercover',fx0,B(278),19,22)
   local hit=self:hit('D_VOL',fx0,T+168,19,mh)
   hit.kind,hit.token,hit.top,hit.bottom,hit.fader_y='D_VOL',s,ftop,fbottom,fy
-  self:text(gaintext(s.D_VOL),lx+d,B(278)+1,32,22,{180,180,180},'main',2)
+  self:typed('D_VOL',s);self:text(gaintext(s.D_VOL),lx+d,B(278)+1,32,22,{180,180,180},'main',2)
 
   -- Button column: mute over solo, polarity (the master's mono switch instead), routing
   button('B_MUTE',s.B_MUTE~=0 and 'mute_on' or 'mute_off',ax+3+d,T+166,20,18,function() m:toggle(s,'B_MUTE') end)
@@ -2021,7 +2170,7 @@ function M:lowerix(s,W,H,c)
       self:pointer(s,7,T+124,20,{60,60,60},true,s.D_PAN)
     end
     self:pan_hit(s,'D_PAN',7,T+124,20,20)
-    self:text(pan_label(s.D_PAN),29,T+124,44,20,{120,120,120},'main',1)
+    self:typed('D_PAN',s);self:text(pan_label(s.D_PAN),29,T+124,44,20,{120,120,120},'main',1)
   end
 
   -- Meter (the scale only, until there is signal), fader on its groove, volume readout
@@ -2055,7 +2204,7 @@ function M:lowerix(s,W,H,c)
   else self:rect(fx0+2,fy-7.5,15,15,{127,191,255}) end
   local hit=self:hit('D_VOL',fx0,T+168,19,mh)
   hit.kind,hit.token,hit.top,hit.bottom,hit.fader_y='D_VOL',s,ftop,fbottom,fy
-  self:text(gaintext(s.D_VOL),6+d,B(279)+.5,44,18,c.colors.col_tcp_text or {170,170,170},'header',1)
+  self:typed('D_VOL',s);self:text(gaintext(s.D_VOL),6+d,B(279)+.5,44,18,c.colors.col_tcp_text or {170,170,170},'header',1)
 
   -- Button column: mute over solo, polarity (the master's mono switch instead), routing
   button('B_MUTE',s.B_MUTE~=0 and 'mute_on' or 'mute_off',55+d,T+166,20,18,function() m:toggle(s,'B_MUTE') end)
@@ -2354,9 +2503,9 @@ function M:lowerhz(s,W,H,c)
     local dim=white(128)
     if pm==6 or pm==5 then
       local a,b=pm==6 and s.D_DUALPANL or s.D_PAN,pm==6 and s.D_DUALPANR or s.D_WIDTH
-      self:text(pan_label(a),cx,g.pv,cw/2,cell,dim,'main',1)
-      self:text(pm==6 and pan_label(b) or ('%dW'):format(math.floor(b*100+.5)),cx+cw/2,g.pv,cw/2,cell,dim,'main',1)
-    else self:text(pan_label(s.D_PAN),cx,g.pv,cw,cell,dim,'main',1) end
+      self:typed(pm==6 and 'D_DUALPANL' or 'D_PAN',s);self:text(pan_label(a),cx,g.pv,cw/2,cell,dim,'main',1)
+      self:typed(pm==6 and 'D_DUALPANR' or 'D_WIDTH',s);self:text(pm==6 and pan_label(b) or ('%dW'):format(math.floor(b*100+.5)),cx+cw/2,g.pv,cw/2,cell,dim,'main',1)
+    else self:typed('D_PAN',s);self:text(pan_label(s.D_PAN),cx,g.pv,cw,cell,dim,'main',1) end
   end
 
   -- Meter and fader: the meter on its dark panel in the left half of the block, the fader's cap and lane in the right half; the cap's
@@ -2388,7 +2537,7 @@ function M:lowerhz(s,W,H,c)
   end
   if g.vals then
     image('tcp_value_bg',cx,g.vl,cw,cell)
-    self:text(s.D_VOL>0 and gaintext(s.D_VOL)..'dB' or '-inf',cx,g.vl,cw,cell,white(128),'main',1)
+    self:typed('D_VOL',s);self:text(s.D_VOL>0 and gaintext(s.D_VOL)..'dB' or '-inf',cx,g.vl,cw,cell,white(128),'main',1)
   end
 
   -- Input block: the input's name over a second row of input FX capsule and record mode (tracks only, and only while the fader has room)
@@ -2537,7 +2686,7 @@ function M:lowerimp(s,W,H,c)
     end
     self:meter(s,{x=6,y=6,w=38,h=88,font='main',scale_color={107,78,66},scale_end={52,26,31},label_dy=-1.5,readout_color={121,83,70},readout_y=-1.5,first=6,last=54,step=12},c.colors)
     image('meter_ol_mcp',6,6,38,88,0,nil,88) -- the script's gloss stops at the bay's end, not its 20 pt overhang
-    readout(s.D_VOL>0 and gaintext(s.D_VOL)..'dB' or '-inf',52,22,37,7,'mcp_vol_label')
+    self:typed('D_VOL',s);readout(s.D_VOL>0 and gaintext(s.D_VOL)..'dB' or '-inf',52,22,37,7,'mcp_vol_label')
     local io='mcp_io'..(#s.sends>0 and '_s' or '')..((s.receives or 0)>0 and '_r' or '')..(s.B_MAINSEND==0 and '_dis' or '')
     button('IO',io,18,138,16,16,function() self:show_routing(s) end,function() self:send_menu(s) end)
     if not mt then button('INFX',(s.recfx or 0)>0 and 'mcp_fx_in_norm' or 'mcp_fx_in_empty',61,135,21,21,function() m:open_input_fx(s) end) end
@@ -2583,7 +2732,7 @@ function M:lowerimp(s,W,H,c)
     image(bgart,x,y,size,size)
     if not (bm and ((size>28 and bm:knob_frame(stack..'_1',(v+1)/2,x+size/2+self.ox,y+size/2,sc)) or bm:knob_frame(stack,(v+1)/2,x+size/2+self.ox,y+size/2,sc))) then self:pointer(s,x,y,size,{200,200,200},true,v) end -- 42 pt knobs are drawn from the 42 pt frame stack
     self:pan_hit(s,key,x,y,size,size)
-    readout(label,lx,ly,lw,10,'mcp_pan_label')
+    self:typed(key,s);readout(label,lx,ly,lw,10,'mcp_pan_label')
   end
   if pm==6 then
     knob('D_DUALPANL','mcp_pan_knob_small','mcp_pan_knob_stack',12,py+35,28,pan_label(s.D_DUALPANL),11,py+72,30)
@@ -2596,7 +2745,7 @@ function M:lowerimp(s,W,H,c)
       if bm then tw,th=bm:size(thumb,true) end
       image(thumb,9+(v+1)/2*(75-tw),y+(19-th)/2)
       self:pan_hit(s,key,9,y,75,19,75-tw)
-      readout(label,lx,ly,32,10,'mcp_pan_label')
+      self:typed(key,s);readout(label,lx,ly,32,10,'mcp_pan_label')
     end
     slider('D_PAN','mcp_panbg','mcp_panthumb',py+23,pan_label(s.D_PAN),51,py+7)
     slider('D_WIDTH','mcp_widthbg','mcp_widththumb',py+65,('%d%%'):format(math.floor(s.D_WIDTH*100+.5)),51,py+49)
@@ -2606,7 +2755,7 @@ function M:lowerimp(s,W,H,c)
   local yg=g.yg
   local ny=yg+2
   local namec=armed and {255,180,180} or c.custom and {math.min(255,c.base[1]+100),math.min(255,c.base[2]+100),math.min(255,c.base[3]+100)} or {128,251,255}
-  if mt then readout(s.D_VOL>0 and gaintext(s.D_VOL)..'dB' or '-inf',30,ny+2,57,13,'mcp_master_vol_label') -- the master has no name: its gain readout (its art overhangs 32 pt left, 7 right) takes the band
+  if mt then self:typed('D_VOL',s);readout(s.D_VOL>0 and gaintext(s.D_VOL)..'dB' or '-inf',30,ny+2,57,13,'mcp_master_vol_label') -- the master has no name: its gain readout (its art overhangs 32 pt left, 7 right) takes the band
   else
     image('mcp_namebg',-bx,ny,W,18,armed and 1 or c.custom and 2 or 0,3)
     self:text(s.name,5-bx,ny+1,W-10,16,namec,'header',1)
@@ -2792,7 +2941,7 @@ function M:lowerold(s,W,H,c)
     self:meter(s,{x=x,y=y,w=w,h=h,font='main',labels=false,readout_color={235,235,235,200},readout_y=-1},c.colors)
     image(mt and 'meter_ol_mcp_master' or 'meter_ol_mcp',x,y,w,h)
   end
-  readout(s.D_VOL>0 and gaintext(s.D_VOL)..'dB' or '-inf','volume.label',1,colour('volume.label.color'),nil,nil,2) -- right-aligned (margin 1)
+  self:typed('D_VOL',s);readout(s.D_VOL>0 and gaintext(s.D_VOL)..'dB' or '-inf','volume.label',1,colour('volume.label.color'),nil,nil,2) -- right-aligned (margin 1)
   if not mt then
     x,y,w,h=place('recinput')
     if x then
@@ -2867,7 +3016,7 @@ function M:lowerold(s,W,H,c)
     image(bgart,x,y,size,size)
     self:pointer(s,x,y,size,{204,204,204},true,v)
     self:pan_hit(s,key,x,y,size,size)
-    readout(label,lkey,li,pcol,'mcp_pan_label',prect)
+    self:typed(key,s);readout(label,lkey,li,pcol,'mcp_pan_label',prect)
   end
   if pm==6 then
     local x1,y1,w1=prect('pan',2);local x2,y2,w2=prect('width',2)
@@ -2883,7 +3032,7 @@ function M:lowerold(s,W,H,c)
       if bm then tw,th=bm:size(thumb,true) end
       image(thumb,x+(v+1)/2*(w-tw),y+(h-th)/2)
       self:pan_hit(s,key,x,y,w,h,w-tw)
-      readout(label,lkey,li,pcol,'mcp_pan_label',prect)
+      self:typed(key,s);readout(label,lkey,li,pcol,'mcp_pan_label',prect)
     end
     local x1,y1,w1,h1=prect('pan',3);local x2,y2,w2,h2=prect('width',1)
     if x1 and x2 then
@@ -3171,12 +3320,12 @@ function M:lowerrt(s,W,H,c)
     if dual then
       local kl,kr=pm==6 and 'D_DUALPANL' or 'D_PAN',pm==6 and 'D_DUALPANR' or 'D_WIDTH'
       knob(kl,'mcp_pan_knob_stack',22);knob(kr,'mcp_wid_knob_stack',57)
-      value(pan_label(s[kl]),9,Y(520.5),32)
-      value(pm==6 and pan_label(s[kr]) or ('%dW'):format(math.floor(s[kr]*100+.5)),42,Y(520.5),31)
+      self:typed(kl,s);value(pan_label(s[kl]),9,Y(520.5),32)
+      self:typed(kr,s);value(pm==6 and pan_label(s[kr]) or ('%dW'):format(math.floor(s[kr]*100+.5)),42,Y(520.5),31)
     else
       knob('D_PAN','mcp_pan_knob_stack',40)
       image('ci/tcp_mnptxt',15,Y(524),18,9,0,3)
-      value(pan_label(s.D_PAN),41,Y(520.5),32)
+      self:typed('D_PAN',s);value(pan_label(s.D_PAN),41,Y(520.5),32)
     end
     -- Record arm and monitor
     if show.armmon then
@@ -3220,7 +3369,7 @@ function M:lowerrt(s,W,H,c)
   else self:meter(s,{x=wx+.5,y=my,w=ww-1,h=mh-.5,font='main',labels=false,gap={0,0,0},readout=false,first=6,last=54,step=12},cols) end
   -- Volume readout, polarity and the strip's name
   if show.readout then
-    self:text(s.D_VOL>0 and gaintext(s.D_VOL) or '-inf',5,Y(mt and 834 or 831),41,15,green,'main',1)
+    self:typed('D_VOL',s);self:text(s.D_VOL>0 and gaintext(s.D_VOL) or '-inf',5,Y(mt and 834 or 831),41,15,green,'main',1)
   end
   if show.phase and not mt then
     button('B_PHASE',s.B_PHASE~=0 and 'mcp_phase_inv' or 'mcp_phase_norm',22,Y(842),31,26,function() m:toggle(s,'B_PHASE') end)
@@ -3603,17 +3752,17 @@ function M:lowerrl(s,W,H,c)
     knob(kp,'mcp_pan_knob_large','mcp_pan_knob_stack_1',11,Yt(572),vp)
     if two then
       knob(kw,'mcp_width_knob_large','mcp_wid_knob_stack',32,Yt(536),vw)
-      value(wl,5,Yt(507),63+ex,dual and green or yellow,'mcp_wid_label')
+      self:typed(kw,s);value(wl,5,Yt(507),63+ex,dual and green or yellow,'mcp_wid_label')
     end
-    value(pl,6,Yt(609),61+ex,green)
+    self:typed(kp,s);value(pl,6,Yt(609),61+ex,green)
   elseif g.bars then
     local up=g.vol
     bar(kp,'mcp_pan_knob_stack_2',Yt(up and 567 or 592),vp)
     bar(kw,'mcp_wid_knob_stack_2',Yt(up and 587 or 612),vw)
-    value(pl,5,Yt(up and 609 or 633),32+ex/2,green);value(wl,36+ex/2,Yt(up and 609 or 633),32+ex/2,dual and green or yellow,'mcp_wid_label')
+    self:typed(kp,s);value(pl,5,Yt(up and 609 or 633),32+ex/2,green);self:typed(kw,s);value(wl,36+ex/2,Yt(up and 609 or 633),32+ex/2,dual and green or yellow,'mcp_wid_label')
   else
     knob(kp,'mcp_pan_knob_large','mcp_pan_knob_stack_1',21,Yt(g.vol and 572 or 596),vp)
-    value(pl,6,Yt(g.vol and 609 or 633),61+ex,green)
+    self:typed(kp,s);value(pl,6,Yt(g.vol and 609 or 633),61+ex,green)
   end
   -- Fader on its groove, the meter well beside it (its scale is printed in the well's art and shrinks with it), the volume readout and polarity above them
   local ft,F=g.ft,g.F
@@ -3654,7 +3803,7 @@ function M:lowerrl(s,W,H,c)
   else image('meter_bg_mcp',mx,my,20,mh) end
   self:meter(s,{x=mx+1,y=my+1,w=18,h=mh-2,font='main',labels=false,readout=false,first=6,last=54,step=12},c.colors)
   if g.vol then
-    self:text(s.D_VOL>0 and gaintext(s.D_VOL) or '-inf',8+ex/2,Yt(621),36,42,sel and {22,22,22} or {17,17,17},'main',0) -- (centred in the script's 72 x 42 box)
+    self:typed('D_VOL',s);self:text(s.D_VOL>0 and gaintext(s.D_VOL) or '-inf',8+ex/2,Yt(621),36,42,sel and {22,22,22} or {17,17,17},'main',0) -- (centred in the script's 72 x 42 box)
     if not mt then button('B_PHASE',s.B_PHASE~=0 and 'mcp_phase_inv' or 'mcp_phase_norm',44+ex,Yt(633),22,20,function() m:toggle(s,'B_PHASE') end) end
   end
   -- Record arm and monitor (tracks); the master's mono switch takes their place. Mute and solo: art that is not stretched taller than itself.
@@ -3791,13 +3940,13 @@ function M:lowerec(s,W,H,c)
   if dual then
     local k1=(W-78)//2
     knob('D_DUALPANL','mcp_pan_knob_stack_1',129,k1,ky,34,34,vp);knob('D_DUALPANR','mcp_wid_knob_stack_2',129,k1+44,ky,34,34,vw)
-    self:text(pan_label(vp),2,Yt(464)+1,lw//2,13,ink,'main',1);self:text(pan_label(vw),2+lw//2,Yt(464)+1,lw//2,13,ink,'main',1)
+    self:typed(kp,s);self:text(pan_label(vp),2,Yt(464)+1,lw//2,13,ink,'main',1);self:typed(kw,s);self:text(pan_label(vw),2+lw//2,Yt(464)+1,lw//2,13,ink,'main',1)
   else
     local k1=(W-34)//2
     if two then k1=math.min(k1,W-65) end
     knob('D_PAN','mcp_pan_knob_stack_1',129,k1,ky,34,34,vp)
     if two then knob('D_WIDTH','mcp_wid_knob_stack_1',129,k1+38,Yt(437),24,27,vw) end
-    self:text(pan_label(vp),2,Yt(464)+1,lw,13,ink,'main',1)
+    self:typed(kp,s);self:text(pan_label(vp),2,Yt(464)+1,lw,13,ink,'main',1)
   end
   -- Fader on its ruler (the cap's centre travels from the +12 mark to the -inf mark), the meter beside it
   local sh=S>=0 and S//2 or -((-S)//2)
@@ -3832,7 +3981,7 @@ function M:lowerec(s,W,H,c)
   if bm then bm.clip=nil end
   -- Volume readout, name (the selected track's name sits on a gold field), number tile
   local w90=math.min(90,W-8);local lx=(W-w90)//2
-  self:text(s.D_VOL>0 and gaintext(s.D_VOL)..'dB' or '-inf',lx,Yb(630),w90,16,{198,203,206},'bold',1)
+  self:typed('D_VOL',s);self:text(s.D_VOL>0 and gaintext(s.D_VOL)..'dB' or '-inf',lx,Yb(630),w90,16,{198,203,206},'bold',1)
   local ny=Yb(652)
   self:rect(lx,ny,w90,16,sel and {230,189,125} or {38,40,41})
   self:text(mt and 'MASTER' or s.name,lx,ny,w90,16,sel and {31,31,31} or armed and {207,95,95} or ink,'header',1)
@@ -4007,19 +4156,19 @@ function M:lowerd34(s,W,H,c)
     if two then
       self:rect(24,Y(63),41,16,{108,121,122});self:rect(24,Y(83),41,16,{108,121,122})
       image('mcp_pan_knob_small',6,Y(62));self:pointer(s,6,Y(62)+1,18,ptr,true,vp);self:pan_hit(s,kp,6,Y(62),18,18)
-      self:text(pl,24,Y(63),38,16,ink,'main',2)
+      self:typed(kp,s);self:text(pl,24,Y(63),38,16,ink,'main',2)
       image('mcp_pan_knob_small',6,Y(82));self:pointer(s,6,Y(82)+1,18,dual and ptr or {255,255,255},true,vw);self:pan_hit(s,kw,6,Y(82),18,18)
-      self:text(wl,24,Y(83),38,16,ink,'main',2)
+      self:typed(kw,s);self:text(wl,24,Y(83),38,16,ink,'main',2)
     else
       self:rect(31,Y(72),34,16,{108,121,122})
       image('mcp_pan_knob_large',4,Y(65),30,30);self:pointer(s,4,Y(65),30,ptr,true,vp);self:pan_hit(s,kp,4,Y(65),30,30)
-      self:text(pl,31,Y(72),31,16,ink,'main',2)
+      self:typed(kp,s);self:text(pl,31,Y(72),31,16,ink,'main',2)
     end
     -- volume readout, fader (its top and bottom edges follow the panel) and meter
     local tall=P>273
     image('mcp_vol_label',7,Y(105),35,P-133)                              -- the readout's recess runs down behind the fader and meter
     if tall then
-      self:text(s.D_VOL>0 and gaintext(s.D_VOL) or '-inf',7,Y(107.5),35,14,{179,179,179},'main',1)
+      self:typed('D_VOL',s);self:text(s.D_VOL>0 and gaintext(s.D_VOL) or '-inf',7,Y(107.5),35,14,{179,179,179},'main',1)
     end
     local fy0,fh=tall and 119 or 108,tall and 173+P-319 or 184+P-319
     local tw,th=19,44
@@ -4045,6 +4194,27 @@ end
 --  - WT Imperial V5: the same art (a 11 x 14 pt disc and cap) flush with the row's inner end (1 pt in), centred in the row; measured from one native screenshot
 --    only. Its siblings ship identical art and get the same placement where the row is V5's 14 pt (WT Imperial); Imperial LCS-mod's 12 pt rows (a 4 pt overhang)
 --    do not, and keep no knob.
+-- The level bar REAPER lays in a send's cell, behind its name: from the cell's left end, as long as the level is high on the
+-- fader's scale (0 dB: about 72% of the cell), in the destination track's colour (grey for a track without one, and for a
+-- hardware output), seen through at 40%. Measured in a native strip: the bar fills the cell's face from top to bottom.
+function M:send_level(send,art,x,y,w,h)
+  local g,bm=self.g,self.bitmaps
+  local pos=self.mapping.to_position(send.volume or 0)
+  if pos<=0 then return end
+  local c={128,128,128}
+  if send.color and send.color~=0 and self.r.ColorFromNative then
+    local r,gg,b=self.r.ColorFromNative(math.floor(send.color)&0xFFFFFF);c={r,gg,b}
+  end
+  local X,Y=self:pxx(x),self:pxy(y)
+  local fw,fh=self:pxx(x+w)-X,self:pxy(y+h)-Y
+  local f=bm and bm:face(art,0,x+self.ox,y,w,h,self.scale)
+  if f then X,Y,fw,fh=X+f.x,Y+f.y,f.w,f.h
+  else X,Y,fw,fh=X+self:px(1),Y+self:px(1),fw-2*self:px(1),fh-2*self:px(1) end
+  local len=math.floor(fw*pos+.5)
+  if X<0 then len=len+X;X=0 end -- (a cell's art may start left of the strip)
+  if len<=0 or fh<=0 then return end
+  g.set(c[1]/255,c[2]/255,c[3]/255,.4);g.rect(X,Y,len,fh,1);g.a=1
+end
 function M:send_knob(send,y,W,row)
   local bm,th=self.bitmaps,self.theme
   if not bm or not th then return nil end
@@ -4053,23 +4223,23 @@ function M:send_knob(send,y,W,row)
   -- An empty slot's (and Horizon's MIDI output's) knob is faint: about an eighth of the art's opacity (measured: Default 4.0's disc, 150-200 in the art, reads
   -- 60 over the row's 47, a 0.125 mix; Horizon's dot reads 40 over 36). A real send's is drawn whole.
   bm.alpha=(not send or midi) and .125 or nil
-  local x
+  local x,ksize -- the knob's left edge and width, when one was drawn
   if th.layout=='horizon' then
     local size=row-1;local kx=W-4.25-size/2
-    if bm:knob_frame('mcp_send_knob_stack',level,kx+size/2+self.ox,y+(size+1)/2,self.scale,size) then x=kx end
+    if bm:knob_frame('mcp_send_knob_stack',level,kx+size/2+self.ox,y+(size+1)/2,self.scale,size) then x,ksize=kx,size end
   elseif (th.layout=='default34' or th.layout=='imperial' or th.layout=='imperial2') and not midi then
     local size,h=bm:size('mcp_sendlist_knob_bg',true)
     -- (the older Imperials ship the same disc, which a row shorter than it would leave overflowing: they draw it only where the row holds it to within the 2 pt V5's native 16 pt disc overhangs its 14 pt row)
     if size and not (th.layout=='imperial2' and h>row+2) then
       local imp=th.layout~='default34'
-      x=W-(imp and 1 or 3.5)-size
+      x,ksize=W-(imp and 1 or 3.5)-size,size
       local ky=y+(imp and (row-h)/2 or 1)
       bm:draw('mcp_sendlist_knob_bg',0,x+self.ox,ky,nil,nil,self.scale,true)
       bm:rotated('mcp_sendlist_knob',(2*level-1)*math.pi*5/6,x+self.ox,ky,size,self.scale)
     end
   end
   bm.alpha=nil
-  return x
+  return x,ksize
 end
 function M:strip(s,W,H)
   local bm=self.bitmaps
@@ -4215,6 +4385,13 @@ function M:strip(s,W,H)
     return n,fxrows,sendrows,outrow
   end
   local n,fxrows,sendrows,outrow=plan(0)
+  -- Reapertips v1.95 sets its racks in from the strip's edges (the script's extmixer position: 7 px at 200%); the
+  -- native strip shows its cells 3.5 pt from either side.
+  local inset=v2 and 3.5 or nil
+  -- The other themes that share these racks start them on the strip, never left of it (a cell's left end was cut off):
+  -- 2 pt in for Default 7 and its family, 1.5 pt for Default 6 and its family and CSIX (1 pt more than their scripts'
+  -- 2 px and 1 px at 200%, by eye against their native strips), at the edge for Reapertips v1.90, 80gray and the plain strip.
+  local lx=v3 and 2 or (stock6 or cx) and 1.5 or 0
   -- The Freeze button (the inspected track's strip only) sits right under the pinned output row: in the spare room under
   -- it when there is enough; else, in themes whose rack rows are free to follow the strip, in a row of its own taken from
   -- the racks (only while they keep three rows, Default 3.0/4.0 four); else it shares the output row's line (Master/Parent
@@ -4244,7 +4421,7 @@ function M:strip(s,W,H)
     local over=overflow(count,rows);if over==0 or (rtl and rows==1) then self[id]=nil;return end -- (ReaTools: a one-row send rack's bar is only a pale sliver at the row's end, which its native strip, listing more rows, never shows; the wheel still scrolls)
     local c=col('mcp_list_scrollbar',{140,140,140});local h=rows*row-2;local total=count+1
     local th=math.max(8,h*rows/total)
-    self:rect(W-3.5,y+1+(h-th)*offset/over,2.5,th,{c[1],c[2],c[3],160})
+    self:rect(W-3.5-(inset or 0),y+1+(h-th)*offset/over,2.5,th,{c[1],c[2],c[3],160})
     self[id]={count=count,rows=rows}
   end
   local m=self.model
@@ -4267,7 +4444,9 @@ function M:strip(s,W,H)
     if nv then if fx then self:sprite(art,hover and 1 or 0,0,y,W,row) end -- the art's own transparent edges make the cell's inset; an empty slot draws none
     elseif hz or imp or rtl or ptl or rll or ec or bt then self:sprite(art,hover and 1 or 0,0,y,W,row) -- the art's own overhang and transparent edges make the 9 pt cell and its gap
     elseif fm then self:sprite(art,hover and 1 or 0,-1.5,y-1,W-1,row) -- the art's own transparent edges make the 13 pt slots and their gaps
-    else self:sprite(art,hover and 1 or 0,md and .5 or -1,y,W-(md and 2.5 or 2),row) end
+    elseif inset then self:sprite(art,hover and 1 or 0,inset,y,W-2*inset,row)
+    elseif md then self:sprite(art,hover and 1 or 0,.5,y,W-2.5,row)
+    else self:sprite(art,hover and 1 or 0,lx,y,W-3-lx,row) end
     if fx then
       local c=fx.offline and col('mcp_fx_offlined',{156,58,58}) or fx.enabled and col('mcp_fx_normal',{216,216,216}) or col('mcp_fx_bypassed',{160,126,59})
       local left=nv and 1 or md and 4 or cx and 3 or fm and (ix and 4 or 5) or hz and 1.5 or imp and 3 or ptl and 3 or rtl and 16 or rll and (d34 and 3 or 6) or bt and 9.5 -- these themes align insert names left, as their mixers do
@@ -4309,13 +4488,23 @@ function M:strip(s,W,H)
     local send=s.sends[i+self.send_offset];local y=sy+(i-1)*srow
     local art=not send and 'mcp_sendlist_empty' or send.kind=='midi' and ((nv or ec or d34 or rtl or bt) and 'mcp_sendlist_norm' or 'mcp_sendlist_midihw') or send.mute and 'mcp_sendlist_mute' or 'mcp_sendlist_norm'
     local hover=inside({x=0,y=y,w=W,h=srow},self.mx,self.my)
-    if nv then if send then self:sprite(art,hover and 1 or 0,0,y,W,srow) end elseif hz or imp or rtl or ptl or rll or ec or bt then self:sprite(art,hover and 1 or 0,0,y,W,srow) elseif fm then self:sprite(art,hover and 1 or 0,-2,y-1,W-1.5,srow) else self:sprite(art,hover and 1 or 0,-1,y,W-3,srow) end
+    -- where this theme's cell art goes (nvk draws none for an empty slot)
+    local ax,ay,aw=lx,y,W-4-lx
+    if nv or hz or imp or rtl or ptl or rll or ec or bt then ax,aw=0,W
+    elseif fm then ax,ay,aw=-2,y-1,W-1.5
+    elseif inset then ax,aw=inset,W-2*inset end
+    if send or not nv then self:sprite(art,hover and 1 or 0,ax,ay,aw,srow) end
+    if send and send.kind~='midi' then self:send_level(send,art,ax,ay,aw,srow) end
     if send then
       local c=send.kind=='midi' and col('mcp_send_midihw',{70,185,254}) or send.mute and col('mcp_sends_muted',{228,94,101}) or col('mcp_sends_normal',{254,207,103})
       local knob=send.kind~='midi' and not hz and not imp and not rtl and not ptl and not d34 and bm and bm:get('mcp_send_knob_stack')
       local sl=nv and 1 or hz and 1.5 or imp and 3 or ptl and 3 or rtl and 16 or fm and 5 or rll and (d34 and 3 or 5) or ec and 4 or bt and 4 or 6
-      local kx=self:send_knob(send,y,W,srow) -- (Horizon and Default 4.0 only: their knob takes the row's right end, so the name stops short of it)
-      self:text(send.name,sl,y+(nv and .5 or -.5),kx and kx-1-sl or rtl and W-21 or ptl and W-6 or W-14-(knob and 15 or 0),srow,c,'sends',0)
+      local kx,ksize=self:send_knob(send,y,W,srow) -- (Horizon and Default 4.0 only: their knob takes the row's right end, so the name stops short of it)
+      -- while its level is dragged the cell reads the level instead of the name, as the mixer's does
+      local dr=self.root.drag
+      local live=dr and dr.moved and dr.value and dr.hit.id==self.prefix..'send'..i
+      local label=live and (dr.value<=0 and '-inf' or ('%.2fdB'):format(db(dr.value))) or send.name
+      self:text(label,sl,y+(nv and .5 or -.5),kx and kx-1-sl or rtl and W-21 or ptl and W-6 or W-14-(knob and 15 or 0),srow,c,'sends',0)
       if knob then
         -- One square frame per level; resized smoothly because the rack row is smaller than a frame.
         local kx,ky,kw,kh=knob.x,knob.y,knob.w,knob.h
@@ -4333,17 +4522,13 @@ function M:strip(s,W,H)
           self.root.choice[s.guid]=send.dest -- show this send's destination in the output strip
         else self:show_routing(s) end
       end,function() self:send_menu(s,send) end)
-      if send.kind=='send' or send.kind=='hw' then sendhit.grab={kind='send',token=s,send=send} end -- audio sends: drag for level, double-click for routing
-      if not s.owner and self.root.shown_send and self.root.shown_send.index==send.index and send.kind=='send' then
-        self:rect(2.5,y+2,1.5,srow-4,c) -- marks the send whose destination the output strip shows
+      if send.kind=='send' or send.kind=='hw' then -- audio sends: drag for level; double-click the name for routing, the knob for 0 dB
+        sendhit.grab={kind='send',token=s,send=send}
+        if knob then sendhit.grab.knob={x=sendhit.x+W-21,w=14}
+        elseif kx then sendhit.grab.knob={x=sendhit.x+kx,w=ksize} end
       end
-      local dr=self.root.drag -- live level while this row is being dragged
-      if dr and dr.moved and dr.value and dr.hit.id==sendhit.id then
-        local g,text=self.g,dr.value<=0 and '-inf' or ('%.1f dB'):format(db(dr.value))
-        g.setfont(5);local tw=g.measurestr(text)/self.scale+6
-        local bx=math.max(sl,W-tw-3)
-        self:rect(bx,y+1,tw,srow-2,{18,18,18,235})
-        self:text(text,bx,y,tw,srow,{255,255,255},'sends',1)
+      if not s.owner and self.root.shown_send and self.root.shown_send.index==send.index and send.kind=='send' then
+        self:rect(inset and inset+.5 or 2.5,y+2,1.5,srow-4,c) -- marks the send whose destination the output strip shows
       end
     else
       self:send_knob(nil,y,W,srow)
@@ -4361,7 +4546,7 @@ function M:strip(s,W,H)
     -- Where this theme's list art sits in a cell, as in the racks above. The Freeze button is one more cell of the same art, placed the
     -- same way: its face then has this row's height, alignment and margins.
     local dx,dy,dw=0,0,0
-    if fm then dx,dy,dw=-1.5,-1,-1 elseif not (nv or hz or imp or rtl or ptl or rll or ec or bt) then dx,dw=-1,-2 end
+    if fm then dx,dy,dw=-1.5,-1,-1 elseif inset then dx,dw=inset,-2*inset elseif not (nv or hz or imp or rtl or ptl or rll or ec or bt) then dx,dw=lx,-3-lx end
     -- Beside this row its art is moved so that 2 pt lie between the two faces (the art's own clear edges would leave more, or none),
     -- and the two hit boxes meet half way between them.
     local FX,FW,OH=OW+dx,W-OW+dw,OW
@@ -4396,7 +4581,7 @@ function M:strip(s,W,H)
       local centred=not (hz or imp or rtl or ptl) and g.measurestr(otext)<=owid*sc
       g.drawstr(otext,centred and 1 or 0,self:pxx(ol+owid),g.y+math.ceil(lh)+1);g.a=1
     end
-    if not s.owner and self.root.shown_main then self:rect(2.5,y+2,1.5,srow-4,c) end
+    if not s.owner and self.root.shown_main then self:rect(inset and inset+.5 or 2.5,y+2,1.5,srow-4,c) end
     self:hit('output',0,y,OH,srow,function() if not s.owner then self.root.choice[s.guid]=nil end end,function() self:output_menu(s) end)
     -- (beside the row: Default 3.0's mute and solo start half a point above the racks' end, which this row can pass. Under it: the next
     -- cell down, Flat Madness's under the handle its backdrop ends in.)
@@ -4508,7 +4693,7 @@ function M:strip(s,W,H)
     if not ((compact6 or bm and bm.full_artwork) and self:pan_marker(kx+kw/2,ky+kh/2,s.D_PAN,not compact6 and kw or nil)) then
       self:pointer(s,kx,ky+(kh-kw)/2,kw,stock6 and {75,75,75} or nil,stock6)
     end
-    if not stock6 or L>=320 then self:text(pan_label(s.D_PAN),mid-30,T+66,60,12,ptext,'main',1) end
+    if not stock6 or L>=320 then self:typed('D_PAN',s);self:text(pan_label(s.D_PAN),mid-30,T+66,60,12,ptext,'main',1) end
     self:pan_hit(s,'D_PAN',kx-2,ky-2,kw+4,stock6 and math.min(IN-ky+2,40) or 40)
   end
   local ry=IN
@@ -4545,7 +4730,7 @@ function M:strip(s,W,H)
   else
     -- CSIX's volume readout sits on its own box, as wide as the meter and fader, up to the record tab.
     if csix then self:sprite('mcp_vol_label',0,1,S,W-32,20) end
-    self:text(gaintext(s.D_VOL),meter and fxl-29 or 0,S+4,meter and 48 or fxl+25,19,csix and pick(csix.vol_sel,csix.vol) or {100,100,100},'main',1)
+    self:typed('D_VOL',s);self:text(gaintext(s.D_VOL),meter and fxl-29 or 0,S+4,meter and 48 or fxl+25,19,csix and pick(csix.vol_sel,csix.vol) or {100,100,100},'main',1)
     if meter then self:meter(s,{x=3,y=ftop,w=25+extra,h=SH-24,readout_color=csix and csix.readout},colors) end
     local bg=bm and bm:get('mcp_volbg')
     if bg then -- groove: the art's end caps keep their size, the slot between them stretches
@@ -4696,10 +4881,19 @@ end
 -- Press-and-drag controls (FX slots, audio send rows). Their click is held back until the button is released, so that a
 -- drag never also floats the plug-in or switches the output strip; a drag starts once the pointer has travelled 4 pt.
 local DRAG_START,SEND_TRAVEL=4,120
+local PRESS_REACH=48 -- how far a quick drag can be from where it began by the first frame that shows the button down
+local SEND_START,SEND_HOLD=1.5,.5 -- a send's level follows the pointer almost at once; a press held this long is no click
+-- Whether the pointer is on a send row's level knob rather than on its name.
+function M:on_knob(hit)
+  local knob=hit.grab and hit.grab.knob
+  return knob~=nil and self.mx>=knob.x and self.mx<knob.x+knob.w
+end
 function M:grab_start(hit,double,cap)
   local gr=hit.grab
   local ok=(cap&16)==0 and (gr.kind~='fx' or (cap&8)==0) -- Alt (and, on FX, Shift) clicks are the mixer's own edits, never drags
-  self.drag={grab=gr,hit=hit,token=gr.token,x=self.mx,y=self.my,cap=cap,mods=cap,double=double,ok=ok,moved=false}
+  self.drag={grab=gr,hit=hit,token=gr.token,x=self.mx,y=self.my,cap=cap,mods=cap,double=double,ok=ok,moved=false,
+    time=self.r.time_precise()}
+  self.drag.on_knob=self:on_knob(hit)
   if gr.kind=='send' then self.drag.pos=self.mapping.to_position(gr.send.volume);self.drag.last_y=self.my end
 end
 -- Which FX rack (inspected or output strip) the pointer is over, and the slot/position a drop there would land at.
@@ -4728,7 +4922,8 @@ function M:grab_update(d,cap,released)
   local gr=d.grab
   if not released then d.mods=cap end
   if not d.moved then
-    if not d.ok or (self.mx-d.x)^2+(self.my-d.y)^2<DRAG_START^2 then return true end
+    local start=gr.kind=='send' and SEND_START or DRAG_START
+    if not d.ok or (self.mx-d.x)^2+(self.my-d.y)^2<start^2 then return true end
     d.moved=true
   end
   if gr.kind=='fx' then
@@ -4744,10 +4939,17 @@ end
 function M:grab_finish(d)
   local gr=d.grab;self.redraw=true
   if d.moved then
+    self.last_click=nil -- a drag is not the first half of a double-click
     local t=d.target
     if gr.kind=='fx' and t and self.model:valid(t.snap) then
       self.model:fx_move(gr.token,gr.fx,t.snap,t.slot,d.copy,t.target_slot,t.insert_slot)
     end
+  elseif gr.kind=='send' and (d.cap&(4|8|16))==0 and self.r.time_precise()-d.time>SEND_HOLD then
+    self.last_click=nil -- pressed, held and let go without moving: a drag that was not made, not a click
+  elseif d.on_knob and (d.cap&(4|8|16))==0 then
+    -- the knob is the level's own control: a click on it is not a click on the send's name, and a double-click
+    -- puts it at 0 dB, as the mixer's does
+    if d.double then self.last_click=nil;self.model:send_volume(gr.token,gr.send,1) end
   elseif d.double and gr.kind=='send' and (d.cap&(4|8|16))==0 then
     self.last_click=nil;self:show_routing(gr.token) -- double-click: REAPER's routing window
   elseif d.hit.action then d.hit.action(d.cap) end
@@ -4841,25 +5043,51 @@ function M:input(s)
   local cap=g.mouse_cap or 0;local pressed=(cap&1)~=0 and (self.prev_cap&1)==0
   local released=(cap&1)==0 and (self.prev_cap&1)~=0
   if self.drag and not self.model:valid(self.drag.token) then self.drag=nil end
-  local function target()
-    for i=#self.order,1,-1 do if inside(self.order[i],self.mx,self.my) then return self.order[i] end end
+  -- (a value's text, a late hit, owns only its double-click: see below)
+  local function target(under_text)
+    for i=#self.order,1,-1 do
+      local hit=self.order[i]
+      if not (under_text and hit.late) and inside(hit,self.mx,self.my) then return hit end
+    end
   end
   if (cap&2)~=0 and (self.prev_cap&2)==0 then
     self.drag=nil;self:clear_tooltip()
     if self.item_panel then self.item_panel.fade_popup=nil end
-    local hit=target()
+    local hit=target(true)
     g.x,g.y=g.mouse_x or 0,g.mouse_y or 0 -- menus open at the pointer
     self.keep_focus=nil
-    if hit and hit.menu then hit.menu() elseif self.options.menu then self.options.menu() end
+    if hit and hit.menu then hit.menu()
+    elseif hit and self:control_menu(hit) then -- (the control's own)
+    elseif self.options.menu then self.options.menu() end
     if not self.keep_focus then self:return_focus() end
     self.keep_focus=nil
   elseif pressed then
     self.keep_focus=nil
     local hit=target()
+    -- The script only sees the pointer once a frame. A quick drag has already left its control by the frame that shows the
+    -- button down, and would land on whatever is there now (a send dragged upwards opened the slot above it). So when the
+    -- pointer was at rest on a fader, a pan or a send's level in the frames before and is now a short way off, the press
+    -- belongs to that control, from where the pointer rested. (A pointer on its way to click something else was not at rest.)
+    local now_x,now_y=self.mx,self.my
+    local rest=self.rest
+    if rest and rest.frames>=1 and (rest.x~=now_x or rest.y~=now_y) and (rest.x-now_x)^2+(rest.y-now_y)^2<=PRESS_REACH^2 then
+      self.mx,self.my=rest.x,rest.y
+      local before=target()
+      local draggable=before and before~=hit and ((before.kind and before.token) or (before.grab and before.grab.kind=='send'))
+      if draggable then hit=before else self.mx,self.my=now_x,now_y end
+    end
     if hit then
       local id=hit.id;local now=self.r.time_precise()
-      local double=self.last_click and self.last_click.id==id and now-self.last_click.time<.35
-      self.last_click={id=id,time=now}
+      -- two clicks make a double-click only on the same part of a send row: its knob, or its name
+      local knob=self:on_knob(hit);local last=self.last_click
+      local double=last and last.id==id and last.knob==knob and now-last.time<.35
+      self.last_click={id=id,time=now,knob=knob}
+      -- A value's text takes the double-click; any other press on it goes to the pan control it is printed on, which
+      -- keeps its drag. (Not to a fader: a press on its lane would move it.)
+      if hit.late and not double then
+        local below=target(true)
+        if below and below.kind and below.kind~='D_VOL' and below.token then hit=below end
+      end
       local kind,tok=hit.kind,hit.token -- faders and pan knobs carry the track they belong to
       if hit.item_drag and self.item_panel then
         if double and hit.double then self.last_click=nil;hit.double()
@@ -4871,12 +5099,14 @@ function M:input(s)
         else
           local smy=self.my-(hit.oy or 0)
           self.drag={kind=kind,token=tok,hit=hit,x=self.mx,y=self.my,initial=tok[kind],
-            offset=kind=='D_VOL' and math.abs(smy-hit.fader_y)<22 and smy-hit.fader_y or 0}
+            offset=kind=='D_VOL' and math.abs(smy-hit.fader_y)<22 and smy-hit.fader_y or 0,
+            gang=self.model:gang_start(tok,kind)} -- (the other selected tracks, when that option is on)
         end
       elseif hit.grab then self:grab_start(hit,double,cap)
       elseif double and hit.double then self.last_click=nil;self.keep_focus=true;hit.double()
       elseif hit.action then hit.action(cap) end
     end
+    self.mx,self.my=now_x,now_y
   end
   if (cap&1)~=0 and self.item_panel and self.item_panel.drag then
     self.item_panel:update_drag(self.mx,self.my,cap)
@@ -4889,7 +5119,7 @@ function M:input(s)
     elseif d.kind~='D_VOL' then value=d.initial+((self.mx-d.x)-(self.my-d.y))/50*fine
     elseif fine<1 then local map=d.hit.mapping or self.mapping;value=map.to_gain(map.to_position(d.initial)+(d.y-self.my)/(d.hit.bottom-d.hit.top)*fine)
     else value=(d.hit.mapping or self.mapping).to_gain((d.hit.bottom-smy+d.offset)/(d.hit.bottom-d.hit.top)) end -- (a fader with its own curve: TK Bit's)
-    if not self.model:set(d.token,d.kind,value) then self.drag=nil end
+    if not self.model:set(d.token,d.kind,value,d.gang) then self.drag=nil end
   end
   if (cap&1)==0 then
     if self.item_panel and self.item_panel.drag then self.item_panel:finish_drag() end
@@ -4915,6 +5145,10 @@ function M:input(s)
     g.mouse_wheel=0
   end
   self.prev_cap=cap
+  -- where the pointer is, and for how many frames it has been there
+  local rest=self.rest
+  if rest and rest.x==self.mx and rest.y==self.my then rest.frames=rest.frames+1
+  else self.rest={x=self.mx,y=self.my,frames=0} end
 end
 function M:frame()
   local g=self.g;local density=math.max(1,g.ext_retina or 1)

@@ -158,8 +158,16 @@ local function palette(theme, bm)
     return theme and theme.param and theme.param(name, fallback) or fallback
   end
   local bg = mixer_bg or { 38, 39, 42 }
+  -- A usable dark panel tone: transparent art reads pure black or white, and a light one is not a dark strip's.
+  local function dark(c) return c and luma(c) >= 8 and luma(c) <= 120 and c or nil end
   if theme and theme.stock6 or layout == 'stock6' then
     bg = tone('mcp_extmixbg') or { 72, 72, 72 }
+    local own = tone('mcp_bg')
+    if theme.compact6 then
+      bg = dark(tone('mcp_fxlist_bg')) or bg -- PhaseLab: its lists' own backdrop, far darker than the rack's backing
+    elseif own and dark(own) and math.abs(luma(bg) - luma(own)) >= 30 then
+      bg = own -- a rack backing far from the strip's own background (Neptune's pale one, reARK's black): the strip's
+    end
   elseif layout == 'default7' or layout == 'tk' then
     local tk = theme.tk or layout == 'tk'
     bg = tone('mcp_extmixbg') or (tk and {
@@ -169,8 +177,15 @@ local function palette(theme, bm)
     bg = tone('mcp_extmixbg') or mixer_bg or { 38, 38, 38 }
   elseif layout == 'mydaw' or layout == 'csixsx' or layout == 'flatmadness' or layout == 'iconex' or layout == 'echolot' then
     bg = tone('mcp_fxlist_bg') or mixer_bg or { 61, 61, 61 }
+    -- CSIX AE/SX, dark editions: their racks read far darker than that list backdrop (cells cover it). Measured in a
+    -- native-height strip: about 60% of the strip's own background tone. The light editions keep the backdrop.
+    local own = layout == 'csixsx' and luma(bg) <= 145 and dark(tone('mcp_bg'))
+    if own then bg = mix(own, { 0, 0, 0 }, .4) end
   elseif layout == 'frxst' then
     bg = tone('mcp_bg') or { 0, 0, 0 }
+  elseif theme and theme.csix and theme.full_art then
+    -- CSIX: the strip's own dark background (whichever of its two images is not left clear), not the pale selection colour
+    bg = dark(tone('mcp_bgsel')) or dark(tone('mcp_bg')) or dark(mixer_bg) or colors.col_seltrack or { 73, 75, 78 }
   elseif layout == 'csix' or theme and theme.full_art then
     bg = colors.col_seltrack or tone('mcp_bg') or { 73, 75, 78 }
   elseif layout == 'nvk' then
@@ -180,9 +195,8 @@ local function palette(theme, bm)
   elseif layout == 'horizon' then
     local lv = clamp(param('mcp_brightness',1),1,3)
     local tones = theme.tone or {}
-    bg = tones[({9,11,13})[lv]] or {86,92,93}
-    -- The selected top panel is a 35%-opaque wash over that neutral strip.
-    bg = mix(bg, tone(({'mcp_top3_bgsel','mcp_top2_bgsel','mcp_top_bgsel'})[lv]) or {37,38,39}, .35)
+    -- The dark tone of the strip's own top panel (the paler strip grey under it read as a different grey from the strip).
+    bg = tone(({'mcp_top3_bgsel','mcp_top2_bgsel','mcp_top_bgsel'})[lv]) or {37,38,39}
   elseif layout == 'imperial' then
     bg = mix(colors.col_seltrack or {78,91,98}, tone('mcp_extmixbg') or {3,3,3}, 80/255)
     bg = mix(bg, {0,0,0}, .2) -- the insert backdrop's black wash
@@ -213,7 +227,8 @@ local function palette(theme, bm)
   local cell_art, cell_text, cell_label, cell_dim
   -- These families bake FX status marks into their cells (or supply only a marker
   -- on a transparent face). They collide with disclosure glyphs and button labels.
-  local marker_cells = layout == 'frxst' or layout == 'iconex' or layout == 'bit'
+  -- (ReaTools' cells carry dots at their left end, under the disclosure triangle and in every button.)
+  local marker_cells = layout == 'frxst' or layout == 'iconex' or layout == 'bit' or layout == 'reatools'
   if bm and not marker_cells then
     for _, name in ipairs({'mcp_fxlist_norm','mcp_sendlist_norm'}) do
       local a = bm:get(name, true)
@@ -248,6 +263,7 @@ local function palette(theme, bm)
   local label = mix(text, bg, .28)
   return {
     light = light, cell_art = cell_art, cell_text = cell_text, cell_label = cell_label, cell_dim = cell_dim,
+    flat = layout == 'iconex', -- nothing in iconEX is outlined: its fields are plain boxes
     has_cell_art = cell_art ~= nil,
     bg = bg, header = shift(bg, light and -12 or 10), header_hover = shift(bg, light and -22 or 20),
     border = shift(bg, light and -50 or 36),
@@ -337,7 +353,9 @@ function M:in_bounds(y, h)
   return y >= 0 and (y + h) <= self.panel_h
 end
 
-function M:draw_border(x, y, w, h, c)
+-- `always`: an outline that is the control itself (a checkbox, a popup's frame), kept even in a theme without outlines.
+function M:draw_border(x, y, w, h, c, always)
+  if self.flat and not always then return end
   local v = self.view
   local g = v.g
   local X, Y = v:pxx(x), v:px(y)
@@ -444,7 +462,7 @@ function M:draw_checkbox(id, x, y, w, h, label, checked, mixed, pal, on_toggle, 
   local by = y + math.floor((h - bs) / 2)
   local bg = disabled and pal.field_disabled or (checked and pal.accent or pal.field)
   v:rect(x, by, bs, bs, bg)
-  self:draw_border(x, by, bs, bs, hov and pal.accent or pal.border)
+  self:draw_border(x, by, bs, bs, hov and pal.accent or pal.border, true)
   if mixed then
     v:text('–', x, by - 1, bs, bs + 2, pal.text, 'bold', 1)
   elseif checked then
@@ -620,7 +638,7 @@ function M:draw_overlay(W, H)
   -- Subtle shadow + dark rounded card matching REAPER's fade dropdown
   v:rect(px + 2, py + 2, pw, ph, { 0, 0, 0, 110 })
   v:rect(px, py, pw, ph, pal.light and { 222, 224, 228 } or { 36, 37, 40 })
-  self:draw_border(px, py, pw, ph, pal.border)
+  self:draw_border(px, py, pw, ph, pal.border, true)
 
   local rx = px + pad
   local rw = pw - pad * 2
@@ -630,7 +648,7 @@ function M:draw_overlay(W, H)
     local active = (cur_shape == sh.id)
     self:draw_fade_graphic(rx, ry, rw, row_h, is_out, sh.id, sh.dir, sh.dir2, pal,
       hov and (pal.light and { 244, 246, 252 } or { 28, 30, 35 }) or nil)
-    self:draw_border(rx, ry, rw, row_h, hov and pal.accent or (active and pal.text or pal.border))
+    self:draw_border(rx, ry, rw, row_h, hov and pal.accent or (active and pal.text or pal.border), true)
     v:hit('item:fade_opt_' .. sh.id, rx, ry, rw, row_h, function()
       m:set_fade_shape(snap, which, sh.id)
       self.fade_popup = nil
@@ -688,6 +706,7 @@ function M:draw(W, H)
   end
 
   local pal = palette(self.view.theme, self.view.bitmaps)
+  self.flat = pal.flat
   local content_h = self:measure_height(snap ~= nil)
   -- Always leave enough vertical room for the mixer strip below (at least 340 pt on normal windows).
   if H < 340 + HEADER_H * 4 + 2 then return 0 end

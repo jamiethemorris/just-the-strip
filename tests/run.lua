@@ -134,9 +134,9 @@ test('application startup/receipt/duplicate/stop never edits projects or selects
   app:stop();eq(#h.writes,0)
   -- Escape closes only when the menu option is on (off by default); the choice is remembered.
   local restarted=App.new(h,g);assert(restarted:start());g.key=27;assert(restarted:frame(),'Escape is ignored by default');eq(#h.writes,0)
-  g.key=0;g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|Escape closes Just the Strip|Close Just the Strip',1,true))
+  g.key=0;g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|Escape closes Just the Strip|Edit all selected tracks together|Close Just the Strip',1,true))
   g.menu=13;restarted:menu();eq(h.ext['JustTheStrip/escape_closes'],'1')
-  g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|!Escape closes Just the Strip|Close Just the Strip',1,true))
+  g.menu=0;restarted:menu();assert(g.menus[#g.menus]:find('|!Escape closes Just the Strip|Edit all selected tracks together|Close Just the Strip',1,true))
   g.key=27;assert(not restarted:frame());assert(restarted.closed)
   local kept=App.new(h,g);g.key=0;assert(kept:start());assert(kept:frame());g.key=27;assert(not kept:frame(),'remembered across restarts')
   local off=App.new(h,g);g.key=0;assert(off:start());g.menu=13;off:menu();eq(h.ext['JustTheStrip/escape_closes'],'0');g.key=27;assert(off:frame());g.key=0;off:stop();eq(#h.writes,0)
@@ -1380,7 +1380,8 @@ test('iconEX: the macro\'s rows from the panel top and bottom, the track colour 
   local function fills(r,gg,b) -- rect calls drawn in one colour
     local out,cur={}
     for _,c in ipairs(g.calls) do
-      if c[1]=='set' then cur=c elseif c[1]=='rect' and cur and math.abs(cur[2]*255-r)<1 and math.abs(cur[3]*255-gg)<1 and math.abs(cur[4]*255-b)<1 then out[#out+1]=c end
+      -- (the sends' level bars, in the destination's colour at 40%, are not the strip's own fills)
+      if c[1]=='set' then cur=c elseif c[1]=='rect' and cur and cur[5]~=.4 and math.abs(cur[2]*255-r)<1 and math.abs(cur[3]*255-gg)<1 and math.abs(cur[4]*255-b)<1 then out[#out+1]=c end
     end
     return out
   end
@@ -1466,7 +1467,8 @@ test('nvk_THEME: the script\'s top-down rows over a fader that takes what is lef
   local function fills(r,gg,b)
     local out,cur={}
     for _,c in ipairs(g.calls) do
-      if c[1]=='set' then cur=c elseif c[1]=='rect' and cur and math.abs(cur[2]*255-r)<1 and math.abs(cur[3]*255-gg)<1 and math.abs(cur[4]*255-b)<1 then out[#out+1]=c end
+      -- (the sends' level bars, in the destination's colour at 40%, are not the strip's own fills)
+      if c[1]=='set' then cur=c elseif c[1]=='rect' and cur and cur[5]~=.4 and math.abs(cur[2]*255-r)<1 and math.abs(cur[3]*255-gg)<1 and math.abs(cur[4]*255-b)<1 then out[#out+1]=c end
     end
     return out
   end
@@ -1639,7 +1641,8 @@ test('TK Theme (Dark and Light): its default strip in rounded windows from one s
     for _,id in ipairs({'MONO','B_MUTE','I_SOLO','FX','I_FXEN','D_PAN','D_VOL','meter'}) do assert(k['out:'..id],id..' missing on the master at '..hgt) end
     for _,id in ipairs({'I_RECARM','I_RECMODE','I_RECMON','I_RECINPUT','INFX','B_PHASE','name'}) do eq(k['out:'..id],nil) end
     local order={}
-    for id,a in pairs(k) do if id:match('^out:') and not id:match('^out:fx') and not id:match('^out:send') then order[#order+1]=a end end
+    -- (a value's text, 'type:', is a hit of its own on top of the control it is printed on)
+    for id,a in pairs(k) do if id:match('^out:') and not id:match('^out:fx') and not id:match('^out:send') and not id:match('^out:type:') then order[#order+1]=a end end
     for i,a in ipairs(order) do
       assert(a.x>=100-.01 and a.x+a.w<=200+.01 and a.y+a.h<=hgt+.01,a.id..' leaves the master at '..hgt)
       for j=i+1,#order do local b=order[j]
@@ -1733,7 +1736,8 @@ test('TK Theme Bit: its name block on top, the racks in its devices area, its bo
   local function fills(r,gg,b)
     local out,cur={}
     for _,c in ipairs(g.calls) do
-      if c[1]=='set' then cur=c elseif c[1]=='rect' and cur and math.abs(cur[2]*255-r)<1 and math.abs(cur[3]*255-gg)<1 and math.abs(cur[4]*255-b)<1 then out[#out+1]=c end
+      -- (the sends' level bars, in the destination's colour at 40%, are not the strip's own fills)
+      if c[1]=='set' then cur=c elseif c[1]=='rect' and cur and cur[5]~=.4 and math.abs(cur[2]*255-r)<1 and math.abs(cur[3]*255-gg)<1 and math.abs(cur[4]*255-b)<1 then out[#out+1]=c end
     end
     return out
   end
@@ -3074,10 +3078,10 @@ test('Freeze: Smart-freeze choice is remembered in ExtState, shown in the Inspec
   local App=dofile('inspector/app.lua');ftc_host(h);h.theme_file=REAPERTIPS
   local app=App.new(h,g);assert(app:start())
   eq(app.view.options.smart_freeze,false);eq(h.ext['JustTheStrip/smart_freeze'],nil)
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|Use custom FX browser|Choose browser action...|Use script toggle as running/closed (optional)|Show last selected track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true),'unchecked entry in the Inspector menu')
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Use FTC Smart-freeze|Use custom FX browser|Choose browser action...|Use script toggle as running/closed (optional)|Show last selected track when none is selected|Escape closes Just the Strip|Edit all selected tracks together|Close Just the Strip',1,true),'unchecked entry in the Inspector menu')
   g.menu=8;app:menu();eq(app.view.options.smart_freeze,true);eq(h.ext['JustTheStrip/smart_freeze'],'1')
   g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Use FTC Smart-freeze|Use custom FX browser',1,true),'checked entry')
-  g.menu=14;app:menu();assert(app.closed,'Close Just the Strip is entry 14')
+  g.menu=15;app:menu();assert(app.closed,'Close Just the Strip is entry 15')
   -- restart: loaded from ExtState; the button's own menu toggles it back through the app's callback
   local again=App.new(h,g);assert(again:start());eq(again.view.options.smart_freeze,true)
   again.view.options.set_smart_freeze(false);eq(again.view.options.smart_freeze,false);eq(h.ext['JustTheStrip/smart_freeze'],'0')
@@ -3835,9 +3839,11 @@ test('send drag: vertical drag sets the level (up louder), Shift is fine, bounde
   -- bounded
   R.press('send2');R.mouse(x,y-400,1);R.release();assert(math.abs(R.vol.send-MAX)<1e-9)
   R.press('send2');R.mouse(x,y+400,1);R.release();eq(R.vol.send,0)
-  -- the readout is drawn on the dragged row while it moves
+  -- while it moves the dragged row reads its level in place of its name, as the mixer's does
+  local function named() local n=0;for _,c in ipairs(g.calls) do if c[1]=='drawstr' and c[2]=='Reverb' then n=n+1 end end;return n end
+  g.calls={};v:frame();eq(named(),2)                                              -- (the host names both rows Reverb)
   R.vol.send=.5;g.calls={};R.press('send2');R.mouse(x,y-30,1);g.calls={};R.mouse(x,y-30,1)
-  local db=20*math.log(R.vol.send,10);assert(R.text(('%.1f dB'):format(db)),'live dB readout '..db)
+  local db=20*math.log(R.vol.send,10);assert(R.text(('%.2fdB'):format(db)),'live dB readout '..db);eq(named(),1)
   R.mouse(x,y+600,1);g.calls={};R.mouse(x,y+600,1);assert(R.text('-inf'));R.release()
   g.calls={};R.mouse(x,y,0);assert(not R.text('-inf'))
   -- hardware output (cat 1) is a different send list from the track sends (cat 0)
@@ -3911,7 +3917,7 @@ test('send and hardware double-click on the inspected track opens routing; MIDI 
   eq(v.snapshot.sends[1].kind,'hw')
   click('send1');eq(h.commands[#h.commands],40293);local n=#h.commands           -- hardware output: routing already on the first click
   h.clock=100.1;click('send1');eq(#h.commands,n+1)                                -- the double-click opens it for sure
-  h.clock=110;click('sendadd3');eq(#h.commands,n+2)                               -- an empty slot: unchanged
+  h.clock=110;R.mouse(0,0,0);click('sendadd3');eq(#h.commands,n+2)                               -- an empty slot: unchanged
   h.clock=120;R.mouse(0,0,0);eq(#h.writes,0);eq(#h.undos,0)
 end)
 
@@ -4492,7 +4498,7 @@ test('Item Properties palette covers dark/light families, borrowed stock, and ge
     {'csixsx',{206,206,206},'mcp_fxlist_bg'}, {'csix',{73,75,78}},
     {'flatmadness',{56,56,56},'mcp_fxlist_bg'}, {'iconex',{239,239,239},'mcp_fxlist_bg'},
     {'nvk',{65,65,65},'mcp_fxlist_bg',{31,31,31}},
-    {'horizon',{69,73,74},'mcp_top3_bgsel',{37,38,39}},
+    {'horizon',{37,38,39},'mcp_top3_bgsel',{37,38,39}},
     {'imperial',{43,50,54},'mcp_extmixbg',{3,3,3}},
     {'imperial2',{62,73,78},'mcp_bg',{78,91,98}}, {'reatools',{36,36,36}},
     {'part',{45,45,45},'track_custom_insert_bg'}, {'part',{61,61,61},'track_custom_insert_bg'},
@@ -4507,7 +4513,8 @@ test('Item Properties palette covers dark/light families, borrowed stock, and ge
     if f[3] then tones[f[3]]=f[4] or f[2] end
     local p=item_palette(theme,tones)
     rgb_eq(p.bg,f[2]);rgb_eq(p.accent,{40,180,90})
-    local marker = f[1]=='frxst' or f[1]=='iconex' or f[1]=='bit'
+    local marker = f[1]=='frxst' or f[1]=='iconex' or f[1]=='bit' or f[1]=='reatools'
+    eq(p.flat,f[1]=='iconex')
     eq(p.has_cell_art,not marker)
     if not marker then eq(p.cell_art,'mcp_fxlist_norm') end
     local function lum(c) return .212*c[1]+.701*c[2]+.087*c[3] end
@@ -4674,7 +4681,7 @@ test('keep last track: off by default; when on, an unselected track stays on sho
   -- The app: unticked menu entry, remembered across a restart
   h=fake.host();g=fake.gfx();local App=dofile('inspector/app.lua');local app=App.new(h,g);assert(app:start())
   eq(app.view.model.keep_last,false);h.selected=nil;app:frame();eq(app.view.snapshot,nil)
-  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Show last selected track when none is selected|Escape closes Just the Strip|Close Just the Strip',1,true))
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Show last selected track when none is selected|Escape closes Just the Strip|Edit all selected tracks together|Close Just the Strip',1,true))
   g.menu=12;app:menu();eq(app.view.model.keep_last,true);eq(h.ext['JustTheStrip/keep_last_track'],'1')
   g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Show last selected track when none is selected|',1,true))
   h.selected=h.a;app:frame();h.selected=nil;app:frame();eq(app.view.snapshot.guid,'{A}');eq(h.ext['JustTheStrip/current_track_guid'],'{A}')
@@ -4682,6 +4689,338 @@ test('keep last track: off by default; when on, an unselected track stays on sho
   local again=App.new(h,g);assert(again:start());eq(again.view.model.keep_last,true)
   g.menu=12;again:menu();eq(again.view.model.keep_last,false);eq(h.ext['JustTheStrip/keep_last_track'],'0');again:stop()
   eq(#h.writes,0)
+end)
+
+test('send knob: a double-click sets 0 dB and opens nothing; a single click on it neither picks the output nor opens routing; the name keeps its double-click', function()
+  local R=send_rig();local h,g,v=R.h,R.g,R.v;h.hw=false;v:frame()
+  local hit=v.hits.send1;local knob=assert(hit.grab.knob,'the send row carries its knob')
+  assert(knob.x>=hit.x and knob.x+knob.w<=hit.x+hit.w,'knob inside its row')
+  local kx,ky=knob.x+knob.w/2,hit.y+hit.h/2
+  local function knob_click(cap) R.mouse(kx,ky,1|(cap or 0));R.release() end
+  h.touched=h.a;h.clock=100;local w,u=R.state()
+  knob_click();eq(v.choice['{A}'],nil);assert(not h.commands);eq(#h.writes,w)        -- one click: nothing
+  h.clock=100.2;knob_click()                                                          -- two: 0 dB
+  eq(R.vol.send,1);eq(#h.writes,w+1);eq(h.undos[#h.undos],'Just the Strip: send volume');eq(h.open,0)
+  assert(not h.commands,'no routing window');eq(v.choice['{A}'],nil)
+  h.clock=100.3;knob_click();eq(#h.writes,w+1)                                        -- a third is a fresh single click
+  h.clock=110;knob_click();h.clock=110.1;knob_click();eq(#h.writes,w+1)               -- already 0 dB: no undo point
+  -- the name still opens routing on a double-click, and Shift on the knob is still the mixer's mute
+  local x,y=R.center('send1');assert(x<knob.x)
+  h.clock=120;R.press('send1');R.release();h.clock=120.2;R.press('send1');R.release();eq(h.commands[#h.commands],40293);eq(R.vol.send,1)
+  h.clock=130;knob_click(8);eq(h.send.mute,1);knob_click(8)
+  -- a click on the name and then one on the knob (or the reverse) is no double-click of either kind
+  R.vol.send=.5;v:frame();local n=#h.commands
+  h.clock=132;R.press('send1');R.release();h.clock=132.1;knob_click();eq(R.vol.send,.5);eq(#h.commands,n)
+  h.clock=134;knob_click();h.clock=134.1;R.press('send1');R.release();eq(R.vol.send,.5);eq(#h.commands,n)
+  R.vol.send=1;v:frame()
+  -- a hardware output's knob too (category 1)
+  h.hw=true;v:frame();eq(v.snapshot.sends[1].kind,'hw')
+  local hk=assert(v.hits.send1.grab.knob);local hy=v.hits.send1.y+v.hits.send1.h/2
+  h.clock=140;R.mouse(hk.x+2,hy,1);R.release();h.clock=140.1;R.mouse(hk.x+2,hy,1);R.release();eq(R.vol.hw,1)
+  -- dragging from the knob is still the level drag
+  h.hw=false;v:frame();R.mouse(kx,ky,1);R.mouse(kx,ky+30,1);R.release();assert(R.vol.send<1)
+end)
+
+test('typed values: volume, pan and width text is read as REAPER prints it; anything else is refused', function()
+  local V=dofile('inspector/view.lua')
+  local function near(a,b) assert(a and math.abs(a-b)<1e-9,tostring(a)..' ~= '..tostring(b)) end
+  near(V.parse_gain('0'),1);near(V.parse_gain('-6'),10^(-6/20));near(V.parse_gain('+3 dB'),10^(3/20));near(V.parse_gain('-4,5dB'),10^(-4.5/20))
+  eq(V.parse_gain('-inf'),0);eq(V.parse_gain(' -INF '),0)
+  for _,bad in ipairs({'','loud','--3','3 dBFS','nan','1e999'}) do eq(V.parse_gain(bad),nil) end
+  near(V.parse_pan('center'),0);near(V.parse_pan('C'),0);near(V.parse_pan('0'),0)
+  near(V.parse_pan('30L'),-.3);near(V.parse_pan('30%L'),-.3);near(V.parse_pan('L30'),-.3);near(V.parse_pan('100% right'),1);near(V.parse_pan('45R'),.45)
+  near(V.parse_pan('-50'),-.5);near(V.parse_pan('12.5'),.125)
+  for _,bad in ipairs({'','left-ish','101R','-3L','150','L'}) do eq(V.parse_pan(bad),nil) end
+  near(V.parse_width('85W'),.85);near(V.parse_width('-100%'),-1);near(V.parse_width('0'),0)
+  for _,bad in ipairs({'','wide','101'}) do eq(V.parse_width(bad),nil) end
+end)
+
+test('typed values: double-clicking the pan text or the volume readout asks for a value; one undo point, bounded, cancel and nonsense change nothing', function()
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  h.GetOS=function() return 'macOS-arm64' end
+  local Theme=dofile('inspector/theme.lua')
+  local env={cache=h.cache..'/typed',mkdir=h.RecursiveCreateDirectory}
+  local dir=h.GetResourcePath()..'/ColorThemes/'
+  local under_text=0
+  for _,path in ipairs({REAPERTIPS,dir..'Reapertips Theme.ReaperThemeZip',dir..'Default_6.0.ReaperThemeZip',dir..'Default_7.0.ReaperThemeZip'}) do
+    h.a.values.D_VOL=1;h.a.values.D_PAN=0;h.a.values.I_PANMODE=3;h.master.values.D_VOL=1;h.writes={};h.undos={}
+    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(path,env)))
+    g.ext_retina=2;g.w=360;g.h=1800;v:frame()
+    local asked,reply,title={},nil,nil
+    h.GetUserInputs=function(t,_,_,current) asked[#asked+1]=current;title=t;return reply~=nil,reply end
+    local function double(id)
+      local hit=assert(v.hits[id],id..' in '..path);g.mouse_x=(hit.x+hit.w/2)*2;g.mouse_y=(hit.y+hit.h/2)*2
+      g.mouse_cap=1;v:frame();g.mouse_cap=0;v:frame();local once=#asked
+      g.mouse_cap=1;v:frame();g.mouse_cap=0;v:frame();return once
+    end
+    local w
+    if v.hits['type:D_VOL'] then
+      -- the text is clicked before the control it sits on: it is the last hit under the pointer
+      local lab=v.hits['type:D_VOL'];local top
+      for _,hit in ipairs(v.order) do if lab.x+lab.w/2>=hit.x and lab.x+lab.w/2<hit.x+hit.w and lab.y+lab.h/2>=hit.y and lab.y+lab.h/2<hit.y+hit.h then top=hit end end
+      eq(top and top.id,lab.id)
+      reply='-6';local once=double('type:D_VOL');eq(once,0);eq(#asked,1);eq(asked[1],'0.00');eq(title,'Volume')
+      assert(math.abs(h.a.values.D_VOL-10^(-6/20))<1e-9);eq(#h.undos,1);eq(h.open,0)
+      reply='+40';h.clock=h.clock+1;double('type:D_VOL');assert(math.abs(h.a.values.D_VOL-10^(12/20))<1e-9,'bounded at +12 dB')
+      reply='-inf';h.clock=h.clock+1;double('type:D_VOL');eq(h.a.values.D_VOL,0)
+      w=#h.writes
+      reply=nil;h.clock=h.clock+1;double('type:D_VOL');eq(#h.writes,w)                 -- cancelled
+      reply='quiet';h.clock=h.clock+1;double('type:D_VOL');eq(#h.writes,w);assert(v.notice and v.notice.text:find('quiet',1,true))
+    else assert(path:find('Default_7',1,true),'only Default 7 without its verbose labels prints no volume text: '..path) end
+    if v.hits['type:D_PAN'] then
+      reply='30L';h.clock=h.clock+1;double('type:D_PAN');eq(title,'Pan');eq(asked[#asked],'center');assert(math.abs(h.a.values.D_PAN+.3)<1e-9)
+      v:frame();reply='center';h.clock=h.clock+1;double('type:D_PAN');eq(asked[#asked],'30%L');eq(h.a.values.D_PAN,0)
+    else assert(path:find('Default_7',1,true),'only Default 7 without verbose labels prints no pan text: '..path) end
+    -- the pan text owns only its double-click: a drag from it still pans, a right-click still opens the pan menu
+    local pt,ph=v.hits['type:D_PAN'],v.hits.D_PAN
+    if pt and pt.x+pt.w/2>=ph.x and pt.x+pt.w/2<ph.x+ph.w and pt.y+pt.h/2>=ph.y and pt.y+pt.h/2<ph.y+ph.h then
+      local px,py=(pt.x+pt.w/2)*2,(pt.y+pt.h/2)*2
+      h.clock=h.clock+1;h.a.values.D_PAN=0;v:frame();local n=#asked
+      g.mouse_x,g.mouse_y=px,py;g.mouse_cap=1;v:frame();g.mouse_x=px+40;v:frame();g.mouse_cap=0;v:frame()
+      assert(h.a.values.D_PAN>0,'a drag from the pan text pans: '..path);eq(#asked,n)
+      h.clock=h.clock+1;g.mouse_x=px;g.menus=nil;g.mouse_cap=2;v:frame();g.mouse_cap=0;v:frame()
+      assert(g.menus and g.menus[#g.menus]:find('Pan mode: ',1,true),'pan menu under the pan text: '..path)
+      h.a.values.D_PAN=0;v:frame();under_text=under_text+1
+    end
+    -- the output strip's readout is the master's own
+    local out=v.hits['out:type:D_VOL']
+    if out then w=#h.writes;reply='-3';h.clock=h.clock+1;double('out:type:D_VOL');eq(h.writes[#h.writes][1],h.master);eq(#h.writes,w+1) end
+    eq(h.open,0)
+  end
+  assert(under_text>=2,'the pan text sits on its control in the Reapertips layouts at least')
+end)
+
+test('control menus: mute, solo, monitor, record, automation and name right-clicks open their own menu, not the strip options', function()
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  h.GetOS=function() return 'macOS-arm64' end
+  local Theme=dofile('inspector/theme.lua')
+  local strip_menu=0
+  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)),{menu=function() strip_menu=strip_menu+1 end})
+  g.ext_retina=2;g.w=360;g.h=1400;v:frame()
+  local function right(id,choice)
+    local hit=assert(v.hits[id],id);g.mouse_x=(hit.x+hit.w/2)*2;g.mouse_y=(hit.y+hit.h/2)*2
+    g.menu=choice or 0;g.mouse_cap=2;v:frame();g.mouse_cap=0;v:frame();g.menu=0
+    return g.menus and g.menus[#g.menus]
+  end
+  h.GetTrack=function(_,i) return i==0 and h.a or h.b end
+  -- mute: this track, the others, everyone
+  eq(right('B_MUTE'),'Mute|Mute all others|Mute exclusive (unmute all others)||Unmute all tracks');eq(strip_menu,0);eq(#h.writes,0)
+  right('B_MUTE',2);eq(h.a.values.B_MUTE,0);eq(h.b.values.B_MUTE,1);eq(#h.undos,1)
+  right('B_MUTE',3);eq(h.a.values.B_MUTE,1);eq(h.b.values.B_MUTE,0);eq(#h.undos,2)
+  assert(right('B_MUTE'):find('^!Mute|'))
+  right('B_MUTE',4);eq(h.a.values.B_MUTE,0);eq(h.b.values.B_MUTE,0);eq(#h.undos,3)
+  right('B_MUTE',4);eq(#h.undos,3)                                                   -- nothing muted: no undo point
+  -- solo: its kinds, exclusive, defeat
+  eq(right('I_SOLO'),'Solo in place|Solo (ignore routing)|Solo exclusive (unsolo all others)||Solo defeat||Unsolo all tracks')
+  right('I_SOLO',1);eq(h.a.values.I_SOLO,2);assert(right('I_SOLO'):find('^!Solo in place|'))
+  right('I_SOLO',2);eq(h.a.values.I_SOLO,1)
+  h.b.values.I_SOLO=2;right('I_SOLO',3);eq(h.a.values.I_SOLO,1);eq(h.b.values.I_SOLO,0)
+  right('I_SOLO',4);eq(h.a.values.B_SOLO_DEFEAT,1);right('I_SOLO',5);eq(h.a.values.I_SOLO,0)
+  -- monitor and automation
+  assert(right('I_RECMON'):find('Monitor input: on|Monitor input: tape auto style||Monitor track media when recording',1,true))
+  right('I_RECMON',3);eq(h.a.values.I_RECMON,2);right('I_RECMON',4);eq(h.a.values.I_RECMONITEMS,1)
+  assert(right('I_AUTOMODE'):find('Trim/Read|Read|Touch',1,true));right('I_AUTOMODE',3);eq(h.a.values.I_AUTOMODE,2)
+  -- record arm and input: REAPER's own record menu for the selected track on show, at the pointer; its own choices without it
+  assert(right('I_RECARM'):find('Record armed||Monitor input: off',1,true))
+  local shown={}
+  h.GetMousePosition=function() return 640,480 end
+  h.ShowPopupMenu=function(name,x,y,hwnd,ctx) shown[#shown+1]={name,x,y,hwnd,ctx} end
+  local menus=#g.menus
+  right('I_RECARM');eq(shown[1][1],'track_input');eq(shown[1][2],640);eq(shown[1][3],480);eq(shown[1][5],h.a);eq(#g.menus,menus)
+  right('I_RECINPUT');eq(shown[2][1],'track_input')
+  right('name');eq(shown[3][1],'track_panel');eq(shown[3][5],h.a);eq(strip_menu,0)
+  -- the output strip's track is not the selection: never REAPER's menus (which may act on the selection), and no solo menu for the master
+  right('out:B_MUTE');eq(g.menus[#g.menus],'Mute');eq(#shown,3)
+  eq(v.hits['out:I_SOLO'],nil)
+  -- a track kept on show while nothing is selected: its own record menu, the strip's menu on the name
+  v.model.keep_last=true;h.selected=nil;v:frame();eq(v.snapshot.guid,'{A}')
+  right('I_RECARM');eq(#shown,3);assert(g.menus[#g.menus]:find('Record armed',1,true))
+  right('name');eq(#shown,3);eq(strip_menu,1)
+  h.selected=h.a;v:frame()
+  -- controls REAPER gives no menu, and the empty background, keep the strip's options
+  right('B_PHASE');eq(strip_menu,2)
+  eq(h.open,0)
+end)
+
+test('ganging: off by default; when on, drags move the other selected tracks by the same amount, buttons and typed values set them alike, one undo point each', function()
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  h.GetOS=function() return 'macOS-arm64' end
+  local c={guid='{C}',name='Third',valid=true,values={D_VOL=1,D_PAN=0,B_MUTE=0,I_SOLO=0}}
+  local sel={h.a,h.b}
+  h.GetSelectedTrack2=function() return sel[1] end
+  h.CountSelectedTracks=function() return #sel end
+  h.GetSelectedTrack=function(_,i) return sel[i+1] end
+  local Model=dofile('inspector/model.lua');local m=Model.new(h)
+  local function near(a,b) assert(math.abs(a-b)<1e-9,tostring(a)..' ~= '..tostring(b)) end
+  -- off: only the inspected track
+  local s=m:snapshot();assert(m:set(s,'D_VOL',.5));eq(h.b.values.D_VOL,1);eq(#m:gang_start(s,'D_VOL').list,0)
+  assert(m:toggle(s,'B_MUTE'));eq(h.b.values.B_MUTE,0);m:toggle(s,'B_MUTE');m:set(s,'D_VOL',1)
+  -- on: buttons and plain sets reach every selected track, in one undo block
+  m.gang=true;h.writes={};h.undos={}
+  s=m:snapshot();assert(m:toggle(s,'B_MUTE'));eq(h.a.values.B_MUTE,1);eq(h.b.values.B_MUTE,1);eq(#h.undos,1);eq(#h.writes,2);eq(h.open,0)
+  eq(c.values.B_MUTE,0)                                                              -- not selected: untouched
+  h.b.values.B_MUTE=0;s=m:snapshot();assert(m:toggle(s,'B_MUTE'));eq(h.a.values.B_MUTE,0);eq(h.b.values.B_MUTE,0);eq(#h.writes,3) -- already there: not rewritten
+  -- a drag keeps the tracks' offsets: the same decibels from where each stood, through -inf and back
+  h.b.values.D_VOL=.5;s=m:snapshot();local gang=assert(m:gang_start(s,'D_VOL'));eq(#gang.list,1)
+  assert(m:set(s,'D_VOL',.5,gang));near(h.b.values.D_VOL,.25)
+  assert(m:set(s,'D_VOL',0,gang));eq(h.b.values.D_VOL,0)
+  assert(m:set(s,'D_VOL',2,gang));near(h.b.values.D_VOL,1)
+  assert(m:set(s,'D_VOL',10^(12/20),gang));near(h.a.values.D_VOL,10^(12/20));near(h.b.values.D_VOL,.5*10^(12/20))
+  h.a.values.D_VOL=1;h.b.values.D_VOL=1
+  -- pans move by the same amount, each bounded; a follower in another pan mode is left alone
+  h.a.values.I_PANMODE=3;h.b.values.I_PANMODE=3;h.b.values.D_PAN=.8
+  s=m:snapshot();gang=m:gang_start(s,'D_PAN');assert(m:set(s,'D_PAN',.5,gang));near(h.b.values.D_PAN,1)
+  assert(m:set(s,'D_PAN',-.25,gang));near(h.b.values.D_PAN,.55)
+  h.b.values.I_PANMODE=6;local before=h.b.values.D_PAN;assert(m:set(s,'D_PAN',.1,gang));eq(h.b.values.D_PAN,before)
+  h.b.values.I_PANMODE=3
+  -- a follower that is gone, or replaced by another track at the same pointer, is skipped
+  s=m:snapshot();gang=m:gang_start(s,'D_VOL');h.b.guid='{B2}';assert(m:set(s,'D_VOL',.5,gang));eq(h.b.values.D_VOL,1);h.b.guid='{B}'
+  h.b.valid=false;s=m:snapshot();assert(m:set(s,'D_VOL',.7));eq(h.b.values.D_VOL,1);h.b.valid=true
+  -- a fader dragged up from -inf has no amount to pass on: the others stay where they are
+  h.a.values.D_VOL=0;h.b.values.D_VOL=1;s=m:snapshot();gang=m:gang_start(s,'D_VOL')
+  assert(m:set(s,'D_VOL',.1,gang));near(h.a.values.D_VOL,.1);eq(h.b.values.D_VOL,1)
+  h.a.values.D_VOL=1
+  -- the drag's company is fixed when it starts: a follower deselected meanwhile drops out, a track selected later does not join
+  c.values.D_VOL=1;sel={h.a,h.b,c};s=m:snapshot();gang=m:gang_start(s,'D_VOL');eq(#gang.list,2)
+  sel={h.a,h.b};assert(m:set(s,'D_VOL',.5,gang));near(h.b.values.D_VOL,.5);eq(c.values.D_VOL,1)
+  h.a.values.D_VOL=1;h.b.values.D_VOL=1
+  sel={h.a};s=m:snapshot();gang=m:gang_start(s,'D_VOL');eq(#gang.list,0)
+  sel={h.a,h.b};assert(m:set(s,'D_VOL',.5,gang));eq(h.b.values.D_VOL,1)
+  h.a.values.D_VOL=1
+  -- stale inspected track: nothing anywhere
+  local w=#h.writes;s=m:snapshot();sel={h.b,h.a};eq(m:set(s,'D_VOL',.3),false);eq(#h.writes,w);sel={h.a,h.b}
+  -- the output strip and a track kept on show never gang
+  s=m:snapshot();local o=m:output_snapshot(s,h.master);w=#h.writes;assert(m:set(o,'D_VOL',.5));eq(#h.writes,w+1);eq(h.writes[#h.writes][1],h.master)
+  m.keep_last=true;m:snapshot();local held_sel=sel;sel={};h.GetSelectedTrack2=function() return nil end
+  s=m:snapshot();eq(s.held,true);eq(#m:followers(s),0)
+  h.GetSelectedTrack2=function() return sel[1] end;sel=held_sel;m.keep_last=false
+  -- a setter that throws still closes its undo block
+  local set=h.SetMediaTrackInfo_Value;h.SetMediaTrackInfo_Value=function() error('boom') end
+  s=m:snapshot();eq(m:set(s,'D_VOL',.9),false);eq(h.open,0);h.SetMediaTrackInfo_Value=set
+
+  -- through the strip: a fader drag with the option on moves both, and the app remembers the option
+  g=fake.gfx();h.ext={};h.selected=h.a
+  local App=dofile('inspector/app.lua');local app=App.new(h,g);assert(app:start());eq(app.view.model.gang,false)
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Edit all selected tracks together|Close Just the Strip',1,true))
+  g.menu=14;app:menu();eq(app.view.model.gang,true);eq(h.ext['JustTheStrip/gang_selected'],'1')
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Edit all selected tracks together|',1,true))
+  local v=app.view;h.a.values.D_VOL=1;h.b.values.D_VOL=.5;app:frame()
+  local hit=v.hits.D_VOL;local x,y=hit.x+hit.w/2,hit.fader_y
+  local function mouse(yy,cap) g.mouse_x=x*v.scale;g.mouse_y=yy*v.scale;g.mouse_cap=cap;app:frame() end
+  mouse(y,1);mouse(y+40,1);mouse(y+40,0)
+  assert(h.a.values.D_VOL<1);near(h.b.values.D_VOL,.5*h.a.values.D_VOL)
+  app:stop()
+  local again=App.new(h,g);assert(again:start());eq(again.view.model.gang,true)
+  g.menu=14;again:menu();eq(again.view.model.gang,false);eq(h.ext['JustTheStrip/gang_selected'],'0');again:stop()
+end)
+
+test('rack cells start where each theme\'s script puts its rack: Reapertips v1.95 3.5 pt in from both edges, Default 7 2 pt, Default 6 1.5 pt, v1.90 at the edge; never left of the strip', function()
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  h.GetOS=function() return 'macOS-arm64' end
+  local Theme=dofile('inspector/theme.lua');local View=dofile('inspector/view.lua')
+  local env={cache=h.cache..'/inset',mkdir=h.RecursiveCreateDirectory}
+  local function cells(path,name)
+    local theme=assert(Theme.resolve(path,env))
+    local v=View.new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+    g.ext_retina=2;g.w=244;g.h=1800;g.blits={};g.images={};v:frame()
+    local img
+    for i,p in pairs(g.images) do if p:match(name..'%.png$') then img=i end end
+    assert(img,name..' not loaded for '..path)
+    local x0,x1
+    for _,b in ipairs(g.blits) do
+      if b[1]==img and not (b[8]==0 and b[9]==0) then local x,w=b[8],b[10]; -- (blits to the origin measure the art off screen)
+       x0=math.min(x0 or x,x);x1=math.max(x1 or x+w,x+w) end
+    end
+    return theme.layout,x0,x1
+  end
+  local dir=h.GetResourcePath()..'/ColorThemes/'
+  for _,name in ipairs({'mcp_fxlist_norm','mcp_sendlist_norm'}) do
+    local layout,x0,x1=cells(dir..'Reapertips Theme.ReaperThemeZip',name)
+    eq(layout,'reapertips2');eq(x0,7);eq(x1,244-7)
+  end
+  -- the other shared racks: their left end is on the strip (it used to start 1 pt outside it), their right end where it was
+  for _,case in ipairs({{REAPERTIPS,'reapertips',0},{dir..'Default_6.0.ReaperThemeZip','reapertips',3},{dir..'Default_7.0.ReaperThemeZip','default7',4}}) do
+    local layout,x0,x1=cells(case[1],'mcp_fxlist_norm');eq(layout,case[2]);eq(x0,case[3]);eq(x1,244-6)
+    layout,x0,x1=cells(case[1],'mcp_sendlist_norm');eq(x0,case[3]);eq(x1,244-8)
+  end
+end)
+
+test('send drag feel: a quick drag belongs to the row the pointer rested on, a small move already drags, and neither a held press nor a drag is half a double-click', function()
+  local R=send_rig();local h,g,v=R.h,R.g,R.v;h.hw=false;v:frame()
+  eq(v.snapshot.sends[1].kind,'send')
+  local x,y=R.center('send1');local map=v.mapping
+  h.touched=h.a;h.clock=100
+  -- the pointer rests on the send; by the frame that shows the button down it is already 30 pt up, over an insert
+  R.mouse(x,y,0);R.mouse(x,y,0)
+  local over=v.hits.fx3 or v.hits.fx2;assert(y-30<over.y+over.h or y-30<v.hits.send1.y,'30 pt up is off the row')
+  local w=#h.writes
+  R.mouse(x,y-30,1)
+  eq(#h.writes,w+1);eq(h.writes[#h.writes][3],'D_VOL');assert(math.abs(R.vol.send-map.to_gain(map.to_position(.5)+30/120))<1e-9,'the whole travel counts')
+  R.mouse(x,y-30,0);eq(#h.writes,w+1);assert(not h.commands,'nothing was clicked');eq(v.choice['{A}'],nil)
+  -- ... but a pointer that was on its way (not at rest) clicks what it reaches, and so does one that came from far away
+  R.vol.send=.5;v:frame();w=#h.writes
+  local ax,ay=R.center('sendadd3')
+  R.mouse(x,y,0);R.mouse(x,y+8,0);R.mouse(ax,ay,1);R.release();eq(h.commands[#h.commands],40293);eq(#h.writes,w)
+  local n=#h.commands
+  local fxx,fxy=R.center('fx1');assert(y-fxy>48)
+  R.mouse(x,y,0);R.mouse(x,y,0);h.clock=103;R.mouse(fxx,fxy,1);R.release();eq(h.writes[#h.writes][1],'fx');eq(R.vol.send,.5)
+  -- a 2 pt move is a drag already (no click on release)
+  w=#h.writes;h.clock=110;R.mouse(x,y,0);R.mouse(x,y,1);R.mouse(x,y-2,1);R.release()
+  eq(#h.writes,w+1);assert(R.vol.send>.5);eq(v.choice['{A}'],nil);eq(#h.commands,n)
+  -- a drag, then a click straight after: one click (the output strip), not a double-click (routing)
+  h.clock=110.1;R.mouse(x,y,0);R.mouse(x,y,1);R.release();eq(v.choice['{A}'],h.b);eq(#h.commands,n)
+  -- pressed, held, let go without moving: nothing, and not the first half of a double-click either
+  v.choice['{A}']=nil;h.clock=120;R.mouse(x,y,0);R.mouse(x,y,1);h.clock=120.8;R.release();eq(v.choice['{A}'],nil);eq(#h.commands,n)
+  h.clock=120.9;R.mouse(x,y,1);R.release();eq(v.choice['{A}'],h.b);eq(#h.commands,n)
+  eq(h.open,0)
+end)
+
+test('send level bar: from the cell\'s left end, as long as the level is high on the fader, in the destination\'s colour at 40%; none at -inf or for MIDI', function()
+  local R=send_rig();local h,g,v=R.h,R.g,R.v;h.hw=false
+  local function bars()
+    g.calls={};v:frame()
+    local out,cur={}
+    for _,c in ipairs(g.calls) do if c[1]=='set' then cur=c elseif c[1]=='rect' and cur and cur[5]==.4 then out[#out+1]={cur,c} end end
+    return out
+  end
+  local map=v.mapping
+  R.vol.send=1;local b=bars();eq(#b,1)
+  local row=v.hits.send1
+  local full=b[1][2][4]/map.to_position(1)
+  assert(b[1][2][2]>=row.x*2-4 and b[1][2][2]<=row.x*2+16,'starts at the cell\'s left end')
+  assert(full<=row.w*2+1 and full>=row.w*2-24,'0 dB is its share of the cell: '..full)
+  assert(b[1][2][3]>=row.y*2-2 and b[1][2][3]+b[1][2][5]<=(row.y+row.h)*2+2,'inside the row')
+  eq(math.floor(b[1][1][2]*255+.5),128)                                           -- no colour: grey
+  R.vol.send=.25;local q=bars();assert(math.abs(q[1][2][4]-full*map.to_position(.25))<=1,'shorter when lower')
+  R.vol.send=0;eq(#bars(),0)
+  R.vol.send=1;h.GetTrackColor=function(t) return t==h.b and 7 or 0 end;b=bars();eq(#b,1)
+  eq(math.floor(b[1][1][2]*255+.5),204);eq(math.floor(b[1][1][3]*255+.5),179)     -- the destination's colour (the host's stand-in)
+  h.hw=true;R.vol.hw=1;b=bars();eq(#b,2);eq(math.floor(b[1][1][2]*255+.5),128)    -- a hardware output: grey
+  eq(#h.writes,0)
+end)
+
+test('Item Properties palette: Neptune, reARK, PhaseLab and CSIX take the strip\'s own dark tone; Default 6 keeps its rack backing', function()
+  local ink={205,205,205}
+  local function pal(theme,tones) theme.colors=theme.colors or {mcp_fx_normal=ink};return (item_palette(theme,tones)) end
+  -- Default 6: backing 72, strip 51: close enough, unchanged
+  rgb_eq(pal({layout='reapertips',stock6=true},{mcp_extmixbg={72,72,72},mcp_bg={51,51,51},mcp_fxlist_norm={38,38,38}}).bg,{72,72,72})
+  -- Neptune (pale backing) and reARK (black backing): the strip's background
+  rgb_eq(pal({layout='reapertips',stock6=true},{mcp_extmixbg={101,101,101},mcp_bg={53,53,53},mcp_fxlist_norm={50,50,50}}).bg,{53,53,53})
+  rgb_eq(pal({layout='reapertips',stock6=true},{mcp_extmixbg={0,0,0},mcp_bg={51,51,51},mcp_fxlist_norm={49,73,70}}).bg,{51,51,51})
+  -- PhaseLab: its list backdrop; its mixer background image is white and never used
+  rgb_eq(pal({layout='reapertips',stock6=true,compact6=true},{mcp_extmixbg={71,73,76},mcp_fxlist_bg={37,39,42},mcp_bg={255,255,255},mcp_fxlist_norm={35,37,40}}).bg,{37,39,42})
+  -- CSIX: whichever strip image is not clear, then light ink on it (headers and triangles included)
+  local seltrack={205,205,205}
+  local function csix(tones) return pal({layout='generic',full_art=true,csix={},colors={mcp_fx_normal={204,204,204},col_seltrack=seltrack,col_mixerbg={57,60,64}}},tones) end
+  local p=csix({mcp_bgsel={31,36,42},mcp_bg={0,0,0},mcp_fxlist_norm={51,51,51}})
+  rgb_eq(p.bg,{31,36,42});assert(p.text[1]>180 and p.cell_text[1]>180,'light ink on the dark panel and its headers')
+  rgb_eq(csix({mcp_bgsel={0,0,0},mcp_bg={32,36,41},mcp_fxlist_norm={255,255,255}}).bg,{32,36,41})
+  rgb_eq(csix({mcp_bgsel={0,0,0},mcp_bg={0,0,0},mcp_fxlist_norm={51,51,51}}).bg,{57,60,64})
+  -- CSIX AE/SX: dark editions go to 60% of the strip's background; light editions keep their list backdrop
+  rgb_eq(pal({layout='csixsx'},{mcp_fxlist_bg={85,85,85},mcp_bg={59,63,67},mcp_fxlist_norm={51,51,51}}).bg,{35,38,40})
+  rgb_eq(pal({layout='csixsx'},{mcp_fxlist_bg={206,206,206},mcp_bg={134,135,131},mcp_fxlist_norm={0,0,0}}).bg,{206,206,206})
+  -- another theme under the artwork experiment keeps the selection colour
+  rgb_eq(pal({layout='generic',full_art=true,colors={mcp_fx_normal=ink,col_seltrack=seltrack}},{mcp_bg={31,36,42},mcp_fxlist_norm={51,51,51}}).bg,seltrack)
 end)
 
 for _, t in ipairs(tests) do
