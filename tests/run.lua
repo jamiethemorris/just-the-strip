@@ -935,6 +935,44 @@ test('Default 6 and 7 families paint theme rack backing before slots and fall ba
   eq(#h.writes,0)
 end)
 
+test('Reapertips racks composite selected artwork over track colour before drawing slots', function()
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  local selected=true
+  h.IsTrackSelected=function(t) return t==h.a and selected end
+  h.GetTrackColor=function(t) return t==h.a and 0x1000001 or 0 end
+  h.ColorFromNative=function() return 230,40,160 end
+  g.w=344;g.h=1800
+  for _,file in ipairs({'Reapertips Theme_Custom2.ReaperTheme','Reapertips Theme.ReaperThemeZip','Reapertips Theme \226\128\147 Light.ReaperThemeZip'}) do
+    local theme=assert(Theme.resolve(THEME_HOME..file,{cache=h.cache..'/tips-rack',mkdir=h.RecursiveCreateDirectory}))
+    local v=View.new(h,g,Model.new(h),theme)
+    local rect=v.rect;local draw
+    local events={}
+    v.rect=function(self,x,y,w,ht,color)
+      events[#events+1]={kind='rect',x=x,y=y,color=color}
+      return rect(self,x,y,w,ht,color)
+    end
+    v:frame()
+    draw=v.bitmaps.draw
+    v.bitmaps.draw=function(self,name,...)
+      events[#events+1]={kind='art',name=name}
+      return draw(self,name,...)
+    end
+    for _,state in ipairs({true,false}) do
+      selected=state;events={};v:frame()
+      local backing,slot,under
+      for i,e in ipairs(events) do
+        if not backing and e.kind=='rect' and e.x==0 and e.y==0 then under=e.color end
+        if not backing and e.name==(state and 'mcp_extmixbgsel' or 'mcp_extmixbg') then backing=i end
+        if not slot and e.name=='mcp_fxlist_norm' then slot=i end
+      end
+      assert(backing and slot and backing<slot,file..': rack artwork must precede slots')
+      eq(under[1],230);eq(under[2],40);eq(under[3],160)
+    end
+  end
+  eq(#h.writes,0)
+end)
+
 test('rack backing with touching vertical guides stretches a middle row, not the black foot', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')

@@ -4317,7 +4317,7 @@ function M:strip(s,W,H)
   -- FX and send racks
   local row=self.theme and self.theme.row_height or 17
   local selected=not s.owner and not s.held
-  local themed=bm and (stock6 or v3 or g80 or frx or md or cx or fm or nv or hz or imp or rtl or ptl or rll or ec or bt or bm.full_artwork)
+  local themed=bm and (tips or v2 or stock6 or v3 or g80 or frx or md or cx or fm or nv or hz or imp or rtl or ptl or rll or ec or bt or bm.full_artwork)
   local srow=self.theme and self.theme.send_row_height or row -- 80gray's send rows are taller than its inserts
   if themed and not s.master and self.r.IsTrackSelected then selected=self.r.IsTrackSelected(s.track) end
   -- CSIX writes its own text colours (selected, other) into each edition's mixer script. Its master
@@ -4347,7 +4347,8 @@ function M:strip(s,W,H)
   elseif nv then -- the mixer's colour, the strip's grey, and a white wash over a selected strip (alpha 28%)
     self:rect(0,0,W,H,colors.col_mixerbg or {40,40,40});self:rect(0,0,ng.rw,H,{64,64,64})
     if selected then self:rect(0,0,ng.rw,H,{255,255,255,self.theme.param('color_SelectionOpacity_param',28)*2.55}) end
-  else self:rect(0,0,W,T+1,fm and (bm and (ix and bm:tone('mcp_fxlist_bg') or bm:tone('mcp_adjust_bg',false,1,100)) or {35,35,35}) or bm and (bm.full_artwork or md or cx) and under or v3 and {38,38,38} or {61,61,61}) end
+  -- Reapertips' selected rack artwork is translucent: the track colour must sit beneath it.
+  else self:rect(0,0,W,T+1,fm and (bm and (ix and bm:tone('mcp_fxlist_bg') or bm:tone('mcp_adjust_bg',false,1,100)) or {35,35,35}) or bm and (tips or v2 or bm.full_artwork or md or cx) and under or v3 and {38,38,38} or {61,61,61}) end
   -- theFRXST keeps its racks inside the strip: below the name bar, inset from the edges.
   local Y0,RX,fullW=md and 0 or 1,0,W
   if frx then
