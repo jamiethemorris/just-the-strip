@@ -231,7 +231,7 @@ function M:ftc_command(which) return self:script_command(FTC[which]) end
 local function absolute_path(path)
   return path:sub(1,1)=='/' or path:match('^%a:[/\\]')~=nil or path:match('^\\\\')~=nil
 end
-function M:script_command(tail,exact)
+function M:script_command(tail,exact,named)
   local r=self.r
   if not tail or not r.GetResourcePath or not r.NamedCommandLookup then return nil end
   local f=io.open(r.GetResourcePath()..'/reaper-kb.ini','rb');if not f then return nil end
@@ -242,12 +242,13 @@ function M:script_command(tail,exact)
     if rs and path then
       local full=absolute_path(path) and path or r.GetResourcePath()..'/Scripts/'..path
       local cmp=path:lower():gsub('\\','/')
-      local matches=cmp:sub(-#tail)==tail and (#cmp==#tail or cmp:sub(-#tail-1,-#tail-1)=='/')
+      local matches=section=='0' and cmp:sub(-#tail)==tail and (#cmp==#tail or cmp:sub(-#tail-1,-#tail-1)=='/')
       if exact then
         local a,b=full:gsub('\\','/'),tail:gsub('\\','/')
         if r.GetOS and r.GetOS():match('Win') then a,b=a:lower(),b:lower() end
         matches=section=='0' and a==b
       end
+      if named then matches=section=='0' and '_'..rs==named end
       if matches then id,found=rs,full;break end
     end
   end
@@ -503,24 +504,60 @@ function M:browser_command(path)
   if type(cmd)~='number' or cmd<=0 then return nil end
   self.registered_browser={path=path,command=cmd};return cmd
 end
+local function command_number(cmd)
+  return type(cmd)=='number' and cmd>0 and cmd<=2147483647 and cmd%1==0
+end
+-- Names and availability come from REAPER's Main section, never from saved display text.
+function M:action_identity(cmd)
+  local r=self.r
+  if not command_number(cmd) or not r.ReverseNamedCommandLookup or not r.NamedCommandLookup
+      or not r.SectionFromUniqueID or not r.kbd_getTextFromCmd then return nil end
+  local section=r.SectionFromUniqueID(0);if not section then return nil end
+  local name=r.kbd_getTextFromCmd(cmd,section)
+  if type(name)~='string' or name=='' or name:find('%c') then return nil end
+  local named=r.ReverseNamedCommandLookup(cmd)
+  local id
+  if named==nil or named=='' then id=string.format('%d',cmd)
+  elseif type(named)=='string' and named:sub(1,1)~='_' and not named:find('[%c%s]') then
+    id='_'..named;if r.NamedCommandLookup(id)~=cmd then return nil end
+  else return nil end
+  local path
+  if id:sub(1,1)=='_' then local _;_,path=self:script_command('',false,id) end
+  return {id=id,command=cmd,name=name,path=path}
+end
+function M:resolve_browser_action(id)
+  if type(id)~='string' or id=='' then return nil end
+  local cmd
+  if id:sub(1,1)=='_' and #id>1 and not id:find('[%c%s]') and self.r.NamedCommandLookup then cmd=self.r.NamedCommandLookup(id)
+  elseif id:match('^[1-9]%d*$') and (#id<10 or (#id==10 and id<='2147483647')) then cmd=tonumber(id) end
+  local action=self:action_identity(cmd)
+  if action and action.id==id then return action end
+end
 function M:custom_browser_show(token)
   local r=self.r;local path=self.custom_fx_browser_path
-  if not self.custom_fx_browser or not r.Main_OnCommandEx or not self:browser_target(token)
-      or not self:browser_script_valid(path) then return false end
-  local filename=path:match('([^/\\]+)$'):lower();local which
+  if not self.custom_fx_browser or not r.Main_OnCommandEx or not self:browser_target(token) then return false end
+  local action,cmd
+  if self.custom_fx_browser_action~=nil and self.custom_fx_browser_action~='' then
+    action=self:resolve_browser_action(self.custom_fx_browser_action)
+    if not action then return false end
+    path,cmd=action.path,action.command
+  else
+    -- Legacy path-only choices may register only on this explicit browser-use path, never during restore.
+    if not self:browser_script_valid(path) then return false end
+    cmd=self:browser_command(path)
+  end
+  if not cmd or (path and not self:browser_script_valid(path)) then return false end
+  local filename=path and path:match('([^/\\]+)$'):lower();local which
   for name,b in pairs(TKFX) do if filename==b[2] then which=name;break end end
   local b=TKFX[which]
   if b and r.GetExtState and r.SetExtState then
     if not self:tk_alive(which) then
-      local cmd=self:browser_command(path)
-      if not cmd then return false end
       r.Main_OnCommandEx(cmd,0,token.project)
     end
     r.SetExtState(b[1],'visibility','visible',true)
     return which
   end
-  local cmd=self:browser_command(path)
-  if not cmd then return false end
+
   -- A toggle may mean an unrelated script option. Only an explicit user opt-in treats it as lifecycle feedback.
   local feedback=self.custom_fx_browser_toggle==true
   local on=feedback and r.GetToggleCommandStateEx and r.GetToggleCommandStateEx(0,cmd)==1
@@ -551,6 +588,16 @@ function M:pending_browser(p,why)
   p.tk=type(why)=='string' and TKFX[why] and why or nil
   p.custom=type(why)=='table' and why or nil
   p.browser_path=(p.tk or p.custom) and self.custom_fx_browser_path or nil
+  if p.tk or p.custom then
+    p.browser_action=self.custom_fx_browser_action
+    p.browser_config_path=self.custom_fx_browser_path
+    p.browser_toggle=self.custom_fx_browser_toggle
+    if p.browser_action and p.browser_action~='' then
+      local action=self:resolve_browser_action(p.browser_action)
+      p.browser_path=action and action.path
+      p.browser_command=action and action.command
+    end
+  end
   p.seen_open=p.custom and p.custom.seen_open or false
   return p
 end
@@ -558,6 +605,16 @@ function M:pending_fx_valid(p)
   if not self:valid(p.token) then return false end
   local now=self.r.time_precise and self.r.time_precise() or 0
   if now-p.started>120 then return false end -- zero is a valid start time
+  if p.tk or p.custom then
+    if not self.custom_fx_browser or self.custom_fx_browser_action~=p.browser_action
+        or self.custom_fx_browser_path~=p.browser_config_path
+        or self.custom_fx_browser_toggle~=p.browser_toggle or not self:browser_target(p.token) then return false end
+    if p.browser_action and p.browser_action~='' then
+      local action=self:resolve_browser_action(p.browser_action)
+      return action~=nil and action.command==p.browser_command and action.path==p.browser_path
+        and (not action.path or self:browser_script_valid(action.path))
+    end
+  end
   if p.browser_path then
     return self.custom_fx_browser and self.custom_fx_browser_path==p.browser_path
       and self:browser_target(p.token) and self:browser_script_valid(p.browser_path)

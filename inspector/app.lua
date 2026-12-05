@@ -38,6 +38,7 @@ end
 function M:stop(status)
   if self.closed then return end
   self.closed=true
+  self:finish_browser_picker()
   if self:owned() then
     self:receipt(status or 'stopped')
     -- Window geometry is inspector-only; closing the window/Stop is explicit user intent.
@@ -115,9 +116,11 @@ function M:menu()
   local esc=self.escape_closes==true
   local keep=self.view.model.keep_last==true
   local model=self.view.model
-  local filename=(model.custom_fx_browser_path or ''):match('([^/\\]+)$') or ''
-  filename=filename:gsub('[|<>!#%c]','/') -- a filename is text, not gfx menu syntax
-  local picker='Choose browser script...'..(filename~='' and ' ('..filename..')' or '')
+  local action=model:resolve_browser_action(model.custom_fx_browser_action)
+  local name=action and action.name or (model.custom_fx_browser_action~='' and model.custom_fx_browser_action
+    or (model.custom_fx_browser_path or ''):match('([^/\\]+)$')) or ''
+  name=name:gsub('[|<>!#%c]','/') -- action names are text, not gfx menu syntax
+  local picker='Choose browser action...'..(name~='' and ' ('..name..')' or '')
   local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock Just the Strip|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..(model.custom_fx_browser and '!' or '')..'Use custom FX browser|'..picker..'|'..(model.custom_fx_browser_toggle and '!' or '')..'Use script toggle as running/closed (optional)|'..(keep and '!' or '')..'Show last selected track when none is selected|'..(esc and '!' or '')..'Escape closes Just the Strip|Close Just the Strip')
   if choice==1 then
     local nextdock=(d&1)~=0 and (d&(~1)) or (d|1)
@@ -134,7 +137,7 @@ function M:menu()
     if t then self:apply(t,self.theme_path);self:live_params() end
   elseif choice==8 then self:set_smart_freeze(not smart)
   elseif choice==9 then self:set_custom_fx_browser(not model.custom_fx_browser)
-  elseif choice==10 then self:choose_browser_script()
+  elseif choice==10 then self:choose_browser_action()
   elseif choice==11 then self:set_browser_toggle(not model.custom_fx_browser_toggle)
   elseif choice==12 then self:set_keep_last_track(not keep)
   elseif choice==13 then self:set_escape_closes(not esc)
@@ -170,23 +173,51 @@ function M:set_browser_toggle(on)
   model.custom_fx_browser_toggle=on==true;model.pending_add=nil;model.pending_replace=nil
   self:put('custom_fx_browser_toggle',on==true and '1' or '0',true)
 end
-function M:choose_browser_script()
-  local model=self.view.model
-  local ok,path=self.r.GetUserFileNameForRead(model.custom_fx_browser_path or '',
-    'Just the Strip: choose an FX browser ReaScript (.lua, .eel, .py)','')
-  if not ok then return end
-  if not model:browser_script_valid(path) then
-    self.view.options.status='Choose an existing .lua, .eel or .py script with an absolute path.';return
+function M:finish_browser_picker()
+  local prompt=self.browser_picker;if not prompt then return true end
+  self.browser_picker=nil -- release once, including when the native finish call throws
+  local ok=pcall(prompt,-1,0,0)
+  if not ok then
+    self.browser_picker_failed=true -- native ownership is uncertain: do not open another session
+    if self.view then self.view.options.status='Could not finish the Actions-window chooser; close it manually.' end
   end
-  if path~=model.custom_fx_browser_path then self:set_browser_toggle(false) end
-  model.custom_fx_browser_path=path;self:put('custom_fx_browser_path',path,true)
+  return ok
+end
+function M:choose_browser_action()
+  if self.closed or self.browser_picker then return end
+  if self.browser_picker_failed then return end
+  local r=self.r;local model=self.view.model
+  if not r.PromptForAction or not r.ReverseNamedCommandLookup or not r.NamedCommandLookup
+      or not r.SectionFromUniqueID or not r.kbd_getTextFromCmd then
+    self.view.options.status='Actions-window chooser unavailable; browser choice unchanged.';return
+  end
+  local action=model:resolve_browser_action(model.custom_fx_browser_action)
+  self.browser_picker=r.PromptForAction
+  local ok,result=pcall(self.browser_picker,1,action and action.command or 0,0)
+  if not ok or result==-1 then
+    self:finish_browser_picker();self.view.options.status='Actions-window chooser unavailable; browser choice unchanged.'
+  end
+end
+function M:poll_browser_picker()
+  if not self.browser_picker then return end
+  local ok,cmd=pcall(self.browser_picker,0,0,0)
+  if ok and cmd==0 then return end
+  if not self:finish_browser_picker() then return end
+  if ok and cmd==-1 then return end
+  local model=self.view.model
+  local action=ok and model:action_identity(cmd)
+  if not action then self.view.options.status='Action unavailable; browser choice unchanged.';return end
+  if action.id~=model.custom_fx_browser_action then self:set_browser_toggle(false) end
+  model.custom_fx_browser_action=action.id;self:put('custom_fx_browser_action',action.id,true)
+  model.custom_fx_browser_path='';self:put('custom_fx_browser_path','',true)
   self:set_custom_fx_browser(true);self.view.options.status=''
 end
 -- One-time upgrade. An explicit new disabled choice wins over any old TK preference.
 function M:restore_browser()
   local model=self.view.model
   if self:get('custom_fx_browser_migrated')~='1' then
-    if self:get('custom_fx_browser')=='' and self:get('custom_fx_browser_path')=='' then
+    if self:get('custom_fx_browser')=='' and self:get('custom_fx_browser_path')==''
+        and self:get('custom_fx_browser_action')=='' then
       local old=self:get('tk_fx_browser')
       if old=='main' or old=='mini' then
         local path=model:tk_script_path(old)
@@ -199,6 +230,15 @@ function M:restore_browser()
   model.custom_fx_browser=self:get('custom_fx_browser')=='1'
   model.custom_fx_browser_path=self:get('custom_fx_browser_path')
   model.custom_fx_browser_toggle=self:get('custom_fx_browser_toggle')=='1'
+  if self:get('custom_fx_browser_action_migrated')~='1' then
+    if self:get('custom_fx_browser_action')=='' and model:browser_script_valid(model.custom_fx_browser_path) then
+      local cmd=model:script_command(model.custom_fx_browser_path,true)
+      local action=model:action_identity(cmd)
+      if action then self:put('custom_fx_browser_action',action.id,true) end
+    end
+    self:put('custom_fx_browser_action_migrated','1',true)
+  end
+  model.custom_fx_browser_action=self:get('custom_fx_browser_action')
 end
 function M:start()
   -- Direct/CLI duplicates ask the exact incumbent to stop; never steal its registry.
@@ -242,13 +282,15 @@ function M:start()
   self:put('error',err or '');self:receipt('running');return true
 end
 function M:frame()
-  if self.closed or not self:owned() then return false end
+  if self.closed then return false end
+  if not self:owned() then self:stop();return false end
   if self.following and self.frames%30==0 then -- about once a second: has REAPER switched theme?
     if self:current()~=self.followed then self:follow() end
     self:live_params()
   end
   local key=self.g.getchar()
   if key<0 or (key==27 and self.escape_closes) or self:get('stop')==self.owner then self:stop();return false end
+  self:poll_browser_picker()
   self.view:frame();self.frames=self.frames+1
   if not self.closed then self:receipt('running') end
   return not self.closed
