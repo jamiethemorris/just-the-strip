@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Read-only installed PNG audit; stdlib only, no REAPER/GUI interaction."""
+import argparse
+import os
 import struct
 import zlib
 from pathlib import Path
 
-THEME = Path.home() / 'Library/Application Support/REAPER/ColorThemes/Reapertips Theme_Custom2'
+# Invoking this script is itself opt-in; never used by the portable Lua suite.
+RESOURCE = Path(os.environ.get('JTS_TEST_RESOURCE_PATH',
+                              str(Path.home() / 'Library/Application Support/REAPER')))
+THEME = RESOURCE / 'ColorThemes/Reapertips Theme_Custom2'
 # Every sprite the Inspector can draw.
 NAMES = (
     'mcp_env mcp_env_latch mcp_env_preview mcp_env_read mcp_env_touch mcp_env_write mcp_fx_dis '
@@ -71,10 +76,15 @@ def png(path):
     return w, h, pixel
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--theme-dir', type=Path, default=THEME,
+                        help='unpacked theme artwork folder (default: Reapertips '
+                             'Theme_Custom2 under JTS_TEST_RESOURCE_PATH/ColorThemes)')
+    args = parser.parse_args()
     checked = 0
     for variant in ('', '150', '200'):
         for name in NAMES:
-            path = THEME / variant / (name+'.png')
+            path = args.theme_dir / variant / (name+'.png')
             w, h, p = png(path)
             marker = lambda rgb: rgb in ((255, 0, 255), (255, 255, 0))
             border = any(marker(p(x,y)) for x in range(w) for y in (0,h-1)) or any(marker(p(x,y)) for y in range(h) for x in (0,w-1))

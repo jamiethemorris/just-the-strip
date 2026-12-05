@@ -1,5 +1,7 @@
 -- Explicit synthetic REAPER boundary. No live API is loaded by these tests.
 local M = {}
+local theme_fixtures = require('tests.theme_fixtures')
+M.resource_path = theme_fixtures.resource_path
 function M.host()
   local p, a, b = {}, {guid='{A}',name='Synth',valid=true}, {guid='{B}',name='Other',valid=true}
   for _,t in ipairs({a,b}) do t.values={D_VOL=1,D_PAN=0,B_MUTE=0,I_SOLO=0,B_PHASE=0,I_RECARM=0,I_RECMON=0,IP_TRACKNUMBER=1,I_RECINPUT=-1,I_MIDIHWOUT=-1,B_MAINSEND=1,I_FXEN=1} end
@@ -9,7 +11,7 @@ function M.host()
   h.ValidatePtr2=function(proj,t) return proj == h.project and t and t.valid end
   h.GetTrackGUID=function(t) assert(t.valid);return t.guid end
   h.GetTrackName=function(t) return true,t.name end
-  h.GetResourcePath=function() return os.getenv('HOME')..'/Library/Application Support/REAPER' end
+  h.GetResourcePath=theme_fixtures.resource_path
   h.GetLastColorThemeFile=function() return h.theme_file end
   h.theme_file=h.GetResourcePath()..'/ColorThemes/Reapertips Theme_Custom2.ReaperTheme'
   h.cache=(os.getenv('TMPDIR') or '/tmp'):gsub('/+$','')..'/just-the-strip-tests'

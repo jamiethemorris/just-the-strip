@@ -3,8 +3,10 @@ local tests, passed = {}, 0
 local function test(name, f) tests[#tests + 1] = {name, f} end
 local function eq(a,b) assert(a == b, tostring(a)..' ~= '..tostring(b)) end
 local root = './'
--- The installed theme the Reapertips layout was built against; these tests read its real artwork.
-REAPERTIPS = os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/Reapertips Theme_Custom2.ReaperTheme'
+-- Fixed repository-owned contracts by default; JTS_TEST_RESOURCE_PATH opts into
+-- the installed-artwork audit. Both modes run every geometry/mutation assertion.
+local THEME_HOME = dofile('tests/synthetic.lua').resource_path()..'/ColorThemes/'
+local REAPERTIPS = THEME_HOME..'Reapertips Theme_Custom2.ReaperTheme'
 -- The tests' stand-in for "any theme without a layout of its own": Flat Madness unpacked with one rectangle of its mixer script
 -- changed, so it is read as generic (own artwork, Inspector arrangement).
 local function flat_generic(h)
@@ -19,20 +21,21 @@ local function flat_generic(h)
   end
   f:close();return dir
 end
--- A host whose REAPER resource folder has no stock Default 7 to borrow (and a private cache), so a theme without a layout
--- stays the plain generic strip. The tests' own themes are all given by absolute path.
+-- A private resource folder with no stock Default 7: a theme without a layout
+-- stays generic. Inputs are absolute paths in both fixture and installed modes.
 local function without_stock(h) h.GetResourcePath=function() return h.cache..'/no-reaper' end end
--- The reverse: a private resource folder (so nothing is cached in the real one) whose stock Default 7 is a link to the installed one.
+-- The reverse: link the selected stock input into a private resource folder,
+-- so resolving and caching never write to the input resource folder.
 local function with_stock(h)
   local real,res=h.GetResourcePath(),h.cache..'/stock-reaper'
   assert(os.execute('mkdir -p "'..res..'/ColorThemes" && ln -sf "'..real..'/ColorThemes/Default_7.0.ReaperThemeZip" "'..res..'/ColorThemes/"'))
   h.real_res=real;h.GetResourcePath=function() return res end
 end
 
-test('theme resolves installed ui_img and reads real PNG dimensions', function()
+test('theme resolves ui_img and reads valid PNG dimensions', function()
   local Theme = dofile(root..'inspector/theme.lua')
   local t = assert(Theme.resolve(REAPERTIPS))
-  eq(t.dir, os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/Reapertips Theme_Custom2')
+  eq(t.dir, THEME_HOME..'Reapertips Theme_Custom2')
   eq(t.row_height, 17)
   local p = assert(Theme.asset(t, 'mcp_recarm_off', 2))
   eq(p.width, 216); eq(p.height,48); eq(p.scale,2)
@@ -82,7 +85,7 @@ test('bitmap state cropping removes guide perimeter and selects real sprite axes
   local g={dest=-1,x=0,y=0,images={},blits={}}
   g.loadimg=function(i,p) g.images[i]=p;return i end
   g.setimgdim=function() end
-  -- Synthetic guide perimeter on list sprite; installed file dimensions remain real.
+  -- Synthetic guide perimeter on a sprite with fixed/reference PNG dimensions.
   g.getpixel=function()
     local p=g.images[g.dest] or ''
     if p:find('mcp_fxlist_norm',1,true) and (g.x==0 or g.y==0) then return 1,0,1 end
@@ -99,7 +102,7 @@ test('bitmap state cropping removes guide perimeter and selects real sprite axes
   assert(b.count>=2);b:clear();eq(b.count,0)
 end)
 
-test('gfx frame uses installed bitmaps and click/drag dispatch keeps selection ownership', function()
+test('gfx frame uses theme bitmaps and click/drag dispatch keeps selection ownership', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   local Model=dofile('inspector/model.lua');local m=Model.new(h)
   local Theme=dofile('inspector/theme.lua');local th=assert(Theme.resolve(REAPERTIPS))
@@ -693,7 +696,7 @@ test('Reapertips v1.95 gets its own strip: every control from its own artwork at
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/v195',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local theme=assert(Theme.resolve(home..'Reapertips Theme.ReaperThemeZip',env))
   eq(theme.layout,'reapertips2');eq(theme.version,1);eq(theme.param('mcp_sidebar_w'),86);eq(theme.param('absent',7),7)
@@ -721,7 +724,7 @@ test('6-style keeps v1.90 geometry and adapts Default 6 to its native art and se
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/d6',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local theme=assert(Theme.resolve(home..'Default_6.0.ReaperThemeZip',env))
   local custom=assert(Theme.resolve(REAPERTIPS))
@@ -750,7 +753,7 @@ end)
 test('6-style recognises compatible geometry without relying on a theme name', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local dir=h.cache..'/6-style-variant'
   local env={cache=dir,mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local stock=assert(Theme.resolve(home..'Default_6.0.ReaperThemeZip',env))
@@ -797,7 +800,7 @@ test('PhaseLab colour bar stays behind the controls; pan marker and record-arm s
   local chosen,tall=true,true
   h.IsTrackSelected=function(track) return chosen and track==h.a end
   local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/phasefooter',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   -- The synthetic gfx does not decode PNGs: model the measured guide lines of the 200% art.
   g.getpixel=function()
@@ -864,7 +867,7 @@ test('6-style uses the guided mixer background behind pan without covering the f
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.IsTrackSelected=function(track) return track==h.a end
   local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/panbg',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local function render(theme,margin)
     g.w=376;g.h=1500;g.blits={}
@@ -900,7 +903,7 @@ end)
 test('Default 6 and 7 families paint theme rack backing before slots and fall back if absent', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/rackbg',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   g.w=376;g.h=1500
   local load=g.loadimg;local missing={}
@@ -935,7 +938,7 @@ end)
 test('rack backing with touching vertical guides stretches a middle row, not the black foot', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/reark',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local theme=assert(Theme.resolve(home..'reARK_6.73.ReaperThemeZip',env))
   g.getpixel=function()
@@ -962,7 +965,7 @@ test('Default 7 gets its own strip, built from base art plus overlays, following
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/d7',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local theme=assert(Theme.resolve(home..'Default_7.0.ReaperThemeZip',env))
   eq(theme.layout,'default7');eq(theme.row_height,18);eq(theme.param('LayoutA-verboseMcp'),0);eq(theme.param('mcpBgColR'),129)
@@ -986,11 +989,11 @@ test('Default 7 gets its own strip, built from base art plus overlays, following
   eq(h.writes[#h.writes][1],'fx');eq(h.writes[#h.writes][3],0x1000000)   -- input FX chain
 end)
 
-test('80gray: every installed edition gets the theme\'s own rows, sizes and colours; a changed script stays generic', function()
+test('80gray: every supported edition gets the theme\'s own rows, sizes and colours; a changed script stays generic', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/g80',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   for _,edition in ipairs({'Classic','D3','Everforest Light','MP Classic','MP Machine','MP Octagon','MP Pro','MP Ristretto','MP Spectrum'}) do
     local t=assert(Theme.resolve(home..'80gray v2.2 '..edition..'.ReaperThemeZip',env))
@@ -1056,7 +1059,7 @@ test('theFRXST: name on top, racks inside the strip, bottom-anchored panel; the 
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/frxst',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local theme=assert(Theme.resolve(home..'theFRXST 3.three.ReaperThemeZip',env))
   eq(theme.layout,'frxst');eq(theme.row_height,23);eq(theme.send_row_height,27)
@@ -1114,7 +1117,7 @@ test('Mydaw: top rows hang from the panel top, the button column and name from t
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/mydaw',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local theme=assert(Theme.resolve(home..'Mydaw.ReaperThemeZip',env))
   eq(theme.layout,'mydaw');eq(theme.row_height,15);eq(theme.send_row_height,18)
@@ -1169,7 +1172,7 @@ test('CSIX AE-Narrow / SX: one layout for all six editions, bottom-up from the p
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/csixsx',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   for _,name in ipairs({'AE-Narrow-dark','AE-Narrow-light','AE-Narrow-slate','SX-dark','SX-light','SX-loom'}) do
     local t=assert(Theme.resolve(home..'CSIX-'..name..'.ReaperThemeZip',env),name);eq(t.layout,'csixsx');assert(t.csix and t.csix.vol,name)
@@ -1258,7 +1261,7 @@ test('Flat Madness: the macro\'s rows from the panel top and bottom, three strip
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/flatmadness',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   -- CI and SI, Bright and Dark share one mixer script; each edition's own adjuster defaults come with it.
   for _,name in ipairs({'CI 5.1.0 Dark','CI 5.1.0 Bright','SI 5.1.0 Dark','SI 5.1.0 Bright'}) do
@@ -1335,7 +1338,7 @@ test('iconEX: the macro\'s rows from the panel top and bottom, the track colour 
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/iconex',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   -- Dark, Hybrid and Light share one mixer macro; only colours differ (track number, selected name), read from it.
   local want={Dark={255,160},Hybrid={170,150},Light={170,150}}
@@ -1435,7 +1438,7 @@ test('nvk_THEME: the script\'s top-down rows over a fader that takes what is lef
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/nvk',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   -- Dark and Light ship the same rtconfig.txt (and the same mixer artwork); recognition reads the script, never the file name.
   for _,name in ipairs({'Dark','Light'}) do
@@ -1536,7 +1539,7 @@ test('TK Theme (Dark and Light): its default strip in rounded windows from one s
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/tk',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   -- A Default 7 derivative recognised by the statements it draws (never its file name), in both editions and both file forms; each
   -- edition's colours come from its own script. Stock Default 7 keeps the Default 7 strip.
@@ -1665,11 +1668,11 @@ test('TK Theme (Dark and Light): its default strip in rounded windows from one s
   local back=assert(Theme.resolve(env.cache..'/changed',env));eq(back.layout,'default7');eq(back.tk,nil)
 end)
 
-test('TK Theme Bit: font-setting updates retain recognition without accepting changed row heights or geometry (installed-theme fixture)', function()
+test('TK Theme Bit: font-setting updates retain recognition without accepting changed row heights or geometry (fixed script contract; installed-artwork mode is opt-in)', function()
   local h=dofile('tests/synthetic.lua').host()
   local Theme=dofile('inspector/theme.lua')
   local env={cache=h.cache..'/bit-font',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
-  local source=assert(Theme.resolve(os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/TK Theme Bit.ReaperThemeZip',env))
+  local source=assert(Theme.resolve(THEME_HOME..'TK Theme Bit.ReaperThemeZip',env))
   local function classify(font,from,to)
     local cfg,n=source.rtconfig:gsub('set mcp%.fxlist%.font[^\r\n]*',font)
     assert(n==1)
@@ -1695,7 +1698,7 @@ test('TK Theme Bit: its name block on top, the racks in its devices area, its bo
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/bit',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   -- Recognised by the statements its track and master macros draw, in both file forms; 20 pt list rows, the sends in the FX list's font
   -- (the script names none for them, which REAPER shows far too small).
@@ -1814,7 +1817,7 @@ test('Horizon (Dark and Light): lists from the top, rows from the bottom, the me
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/horizon',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   -- Dark and Light ship the same rtconfig.txt; recognition reads the script, never the file name.
   for _,name in ipairs({'Horizon_Dark_Theme.ReaperThemeZip','Horizon_Dark_Theme.ReaperTheme','Horizon_Theme.ReaperThemeZip'}) do
@@ -1887,7 +1890,7 @@ test('WT Imperial V5: the script\'s blocks from the top over a fader that takes 
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/imperial',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   for _,name in ipairs({'WT_Imperial_V5_WIPsnapshot_build.ReaperThemeZip','WT_Imperial_V5_WIPsnapshot_build.ReaperTheme'}) do
     local t=assert(Theme.resolve(home..name,env),name);eq(t.layout,'imperial');eq(t.row_height,14)
@@ -1964,7 +1967,7 @@ test('Older Imperial siblings (WT Imperial, Imperial LCS-mod dark): one layout o
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/imperial2',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   local function box(hit,x,y,w,hh) assert(hit,'missing box');assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);assert(math.abs(hit.y-y)<.01,hit.id..' y '..hit.y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);assert(math.abs(hit.h-hh)<.01,hit.id..' h '..hit.h) end
   local specs={
@@ -2371,7 +2374,7 @@ test('ReaTools (Classic, Dark, DarkBlack): the script\'s 80 pt strip on a printe
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/reatools',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   for _,ed in ipairs({'Classic','Dark','DarkBlack'}) do -- the editions' scripts share the geometry; only colours and art differ
     local t=assert(Theme.resolve(home..'ReaTools '..ed..' V2.49.2.ReaperThemeZip',env),ed);eq(t.layout,'reatools');eq(t.row_height,18)
@@ -2446,7 +2449,7 @@ test('paRt (Dark, Dimmed, Light): the script\'s 49 pt strip centred in wider one
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/part',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   for _,ed in ipairs({'Dark','Dimmed','Light'}) do -- one script, three sets of colours and art
     local t=assert(Theme.resolve(home..'paRt - '..ed..'.ReaperThemeZip',env),ed);eq(t.layout,'part');eq(t.row_height,17)
@@ -2521,7 +2524,7 @@ test('Realogix: the script\'s 72 pt strip, racks kept at three rows by lowering 
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/realogix',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   local t=assert(Theme.resolve(home..'Realogix.ReaperThemeZip',env));eq(t.layout,'realogix');eq(t.row_height,17)
   eq(assert(Theme.resolve(home..'Realogix.ReaperTheme',env)).layout,'realogix')
@@ -2604,7 +2607,7 @@ test('Default 3.0 and 4.0: the old stock strips, one layout on two geometries, r
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/default34',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   local function box(hit,x,y,w,hh) assert(hit,'missing box');assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);assert(math.abs(hit.y-y)<.01,hit.id..' y '..hit.y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);assert(math.abs(hit.h-hh)<.01,hit.id..' h '..hit.h) end
   local specs={
@@ -2695,7 +2698,7 @@ test('Echolot (FeedTheCat mod): the script\'s 102 pt strip, racks kept at three 
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/echolot',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   local t=assert(Theme.resolve(home..'Echolot_FTC.ReaperThemeZip',env));eq(t.layout,'echolot');eq(t.row_height,23)
   eq(assert(Theme.resolve(home..'Echolot_FTC.ReaperTheme',env)).layout,'echolot')
@@ -2767,7 +2770,7 @@ test('send knobs: Default 4.0, Horizon and WT Imperial V5 draw the theme\'s own 
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/sendknobs',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local alphas={}
   g.blit=function(...) g.blits[#g.blits+1]={...};alphas[#g.blits]=g.a end
@@ -2818,7 +2821,7 @@ test('cosmetic fixes: Horizon/paRt meter glyph, Imperial LCS master logo, ReaToo
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/cosmetic3',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local function has_blit(pat) for _,b in ipairs(g.blits) do if (g.images[b[1]] or ''):find(pat) then return true end end return false end
   -- Horizon and paRt: meter_mute when muted, meter_unsolo when another track is soloed and this one is not, neither when active.
@@ -2910,7 +2913,7 @@ test('Freeze button: inspected strip only, never overlapping or losing rack rows
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/freezeb',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local specs={{'Default_7.0.ReaperThemeZip',3},{'Default_6.0.ReaperThemeZip',3},{REAPERTIPS,3},{'Default_3.0.ReaperThemeZip',4},{'Default_4.0.ReaperThemeZip',4},
     {'paRt - Dark.ReaperThemeZip',3},{'ReaTools Dark V2.49.2.ReaperThemeZip',3},{'Flat Madness CI 5.1.0 Dark.ReaperThemeZip',0},{'Horizon_Theme.ReaperThemeZip',3},
@@ -2918,7 +2921,7 @@ test('Freeze button: inspected strip only, never overlapping or losing rack rows
   local checked=0
   for _,sp in ipairs(specs) do
     local path=sp[1]:find('/',1,true) and sp[1] or home..sp[1]
-    local theme=Theme.resolve(path,env)
+    local theme=assert(Theme.resolve(path,env),path)
     if theme then
       local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
       for _,mode in ipairs({3,5,6}) do
@@ -2976,7 +2979,7 @@ test('Master / Parent label: its capitals are centred on its face like Freeze\'s
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/masterlabel',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   local drawn
   g.drawstr=function(text,...) drawn[#drawn+1]={text=text,y=g.y,flags=select(1,...)} end
@@ -2984,7 +2987,7 @@ test('Master / Parent label: its capitals are centred on its face like Freeze\'s
   for _,file in ipairs({'Default_7.0.ReaperThemeZip','Default_6.0.ReaperThemeZip','Default_4.0.ReaperThemeZip','Default_3.0.ReaperThemeZip','Horizon_Theme.ReaperThemeZip',
       'paRt - Dark.ReaperThemeZip','WT_Imperial.ReaperThemeZip','Imperial_LCS-mod-dark_v3.ReaperThemeZip',REAPERTIPS}) do
     local path=file:find('/',1,true) and file or home..file
-    local theme=Theme.resolve(path,env)
+    local theme=assert(Theme.resolve(path,env),path)
     if theme then
       local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
       for _,parent in ipairs({false,true}) do
@@ -3013,7 +3016,7 @@ test('Freeze button: styling, left click (stereo / Smart-freeze / fallback / unf
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local env={cache=h.cache..'/freezec',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local theme=assert(Theme.resolve(home..'Default_7.0.ReaperThemeZip',env))
   local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
@@ -4047,11 +4050,11 @@ test('Reapertips palettes and dropdown artwork retain their approved treatment',
   end
 end)
 
--- Local-artwork lane, like the existing layout tests above; the pixels are synthetic.
+-- Fixed layout contracts by default; installed-artwork mode uses the same assertions.
 test('Every strip layout translates direct graphics calls exactly once below Item Properties', function()
   local fake=dofile('tests/synthetic.lua')
   local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
-  local home=os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/'
+  local home=THEME_HOME
   local names={'Default_6.0','Default_7.0','TK Theme Dark','TK Theme Light','80gray v2.2 Classic',
     'theFRXST 3.three','Mydaw','CSIX-SX-dark','CSIX-DM-Onyx','Flat Madness CI 5.1.0 Dark','iconEX Light',
     'nvk_THEME_Dark','nvk_THEME_Light','Horizon_Dark_Theme','Horizon_Theme',

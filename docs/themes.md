@@ -2,6 +2,8 @@
 
 Back to [README.md](../README.md).
 
+To contribute support for another theme, follow [Adding support for a theme](../DEVELOPMENT.md#adding-support-for-a-theme). This page describes the themes already supported and their known differences from REAPER's mixer.
+
 By default Just the Strip **follows the theme REAPER is using** and notices within about a second when you switch theme. **Load theme...** pins a particular theme instead (a `.ReaperTheme` file, a `.ReaperThemeZip` archive, or an unpacked asset folder containing `rtconfig.txt`); **Follow REAPER's theme** goes back to following. If the theme REAPER is using cannot be read, Just the Strip shows the stock Default 7 look (see the last row below). A file or folder you pick by hand that cannot be read keeps the current theme and displays an error, as does a followed theme when the stock theme is not installed. Quotes, spaces and apostrophes are treated as path data, never executable text.
 
 How closely it matches depends on the theme:

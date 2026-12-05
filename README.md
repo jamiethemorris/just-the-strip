@@ -97,4 +97,6 @@ For per-theme layout notes, Theme Adjuster coverage, and what isn't reproduced f
 
 ## Development
 
+Want to add support for your theme? See [Adding support for a theme](DEVELOPMENT.md#adding-support-for-a-theme) for the files to change, tests to run and what to include in a PR.
+
 For architecture notes, theme internals, ExtState diagnostic keys, offline tests, and release steps, see [DEVELOPMENT.md](DEVELOPMENT.md).

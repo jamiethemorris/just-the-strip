@@ -2,7 +2,60 @@
 
 Back to [README.md](README.md).
 
+Want to make Just the Strip match another REAPER theme? Start with [Adding support for a theme](#adding-support-for-a-theme). The rest of this page covers tests, host behaviour and release details.
+
 **Verification status (0.8.0):** each hand-made theme family and the Freeze button have been checked in REAPER on macOS (at least one representative edition per family; secondary colour editions and some pan modes were checked offline only via `tests/preview.py`). All 74 offline synthetic-host tests pass. Non-macOS Retina paths and a live ReaPack install remain unverified.
+
+## Adding support for a theme
+
+Theme support means drawing the theme's mixer controls in Just the Strip. Loading its images is only part of the work: most themes also need code that places those controls. Just the Strip does not run WALTER, REAPER's theme layout language.
+
+You only need the theme you are working on for the visual checks. The normal offline suite uses synthetic test themes rather than a collection of installed community themes.
+
+### 1. Check whether an existing layout fits
+
+Load your theme in REAPER, then open Just the Strip. Some Default 6 and Default 7 derivatives already work because they share the stock mixer structure. Check the [supported themes and known differences](docs/themes.md) before adding another layout.
+
+If it falls back to the stock look, inspect the theme's `rtconfig.txt` and compare its mixer section with the recognition checks in `inspector/theme.lua`. A `.ReaperThemeZip` is a ZIP archive; extract a copy somewhere separate rather than editing your installed theme. The accompanying `.ReaperTheme` file contains colours, fonts and the image-folder reference. Older themes may have no WALTER mixer script at all.
+
+### 2. Choose the layout you want to support
+
+Start with the theme's default mixer layout and default Theme Adjuster settings. Take a screenshot with a selected coloured track, an unselected track and the master visible. Record the theme version and settings so someone reviewing the PR can reproduce it.
+
+Compare colour editions before treating them as one family. They may share positions but use different images or colour rules. You do not need to support every alternative layout in the first PR; describe what you have left out.
+
+### 3. Add recognition and drawing
+
+The main files are:
+
+| File | What to change |
+| --- | --- |
+| `inspector/theme.lua` | Recognise the mixer structure and read any theme-specific values. `layout_of` chooses the supported layout. |
+| `inspector/view.lua` | Draw the strip and register its clickable areas. Look at `strip` and the existing `lower*` methods for a similar arrangement. |
+| `inspector/bitmaps.lua` | Reuse its image loading, sprite frames and guide-border handling. Change this only if the theme needs behaviour the existing helpers cannot provide. |
+| `tests/run.lua` and `tests/fixtures/` | Add offline recognition, geometry and interaction regressions with synthetic theme data. |
+
+Recognise the structure your renderer relies on, not the theme's filename. Accept harmless cosmetic differences, but reject changed positions or sizes that your layout cannot handle. Add a test for each: a compatible variation should keep its layout, and an incompatible rectangle should use the fallback.
+
+Use the theme's mixer rectangles and screenshot to place controls. Check track and master separately. Keep the existing model handlers for actions; drawing a new button should not bypass the checks that prevent an edit from reaching the wrong track. Decorative theme buttons can remain inert if the PR says so.
+
+### 4. Test the layout
+
+Run the [offline checks](#offline-checks), including your new tests. Keep test fixtures small and independent of your installation. Use synthetic images and only the layout/settings data needed by the test; do not add a downloaded theme's artwork or complete script without permission to redistribute it. Tests should use the real resolver and renderer, not replace recognition with a forced layout name.
+
+For an offline picture of your theme, `tests/preview.py` accepts an explicit path:
+
+```sh
+python3 tests/preview.py /absolute/path/to/preview.png --theme '/absolute/path/to/My Theme.ReaperThemeZip' --w 122 --h 700 --scale 2
+```
+
+This optional preview needs `lupa`, `pillow` and `numpy` in a separate Python environment. Its fonts and blending approximate REAPER's, so compare it with the native screenshot and then check the result in REAPER too. Use a disposable project for click tests.
+
+Check narrow and normal widths, short and tall strips, the master, and balance/stereo/dual pan modes. Check that controls stay inside their clickable areas and that FX/send rows remain accessible on short strips. Try mute, solo and record-arm states as well as the idle view. If a mode or platform has not been checked in REAPER, say so rather than treating an offline render as live verification.
+
+### 5. Send the PR
+
+Include the theme's download link, exact version, supported layout/settings, comparison screenshots, test commands and results, and known differences from the native mixer. Add a row or update the existing entry in [docs/themes.md](docs/themes.md). Keep other theme layouts unchanged and leave release version/tag changes to the maintainer.
 
 ## Mutation and lifecycle boundaries
 
@@ -35,19 +88,36 @@ For a read-only host smoke harness, `dofile('/absolute/path/inspector/app.lua')`
 
 ## Offline checks
 
-Run from this directory:
+Run from the repository root. You need Lua 5.3 or later (`lua` and `luac`) and the POSIX file tools `mkdir`, `unzip`, `cp`, `ln` and `rm`. On Windows, use WSL or a comparable POSIX environment; the test harness is not a native Windows runner.
 
 ```sh
 lua tests/run.lua
-luac -p 'Just the Strip.lua' inspector/*.lua tests/*.lua
-python3 tests/asset_audit.py
+luac -p 'Just the Strip.lua' inspector/*.lua tests/*.lua tests/fixtures/themes/data.lua
 ```
 
 The Lua suite exercises the production modules with explicitly synthetic host/gfx APIs: read-only startup/selection, click handlers and menus, guide-margin slicing, FX/send identity checks, volume and pan modes, stale drag cancellation, balanced Undo on exceptions, theme/path handling, docking/stop/rerun lifecycle, and layout at several widths, heights and densities.
 
-The Lua suite and the audit read the artwork of installed copies of the Reapertips theme (`ColorThemes/Reapertips Theme_Custom2`, a v1.90 copy, plus the stock v1.95 `Reapertips Theme.ReaperThemeZip`, its Light variant and REAPER's own `Default_7.0.ReaperThemeZip`), which are not in this repository; without them most tests cannot run.
+The Lua suite runs all 101 tests using repository-owned synthetic theme inputs. You do not need REAPER, Reapertips, personal theme variants or Python to run it. It creates disposable themes and caches under `TMPDIR/just-the-strip-tests` (`/tmp/just-the-strip-tests` if `TMPDIR` is unset). Use a fresh disposable `TMPDIR` for each isolated run and a 120-second suite timeout in automation.
 
-The Python stdlib audit decodes every installed PNG Just the Strip can draw (48 sprites × 3 densities) and checks that no guide pixels sit inside the cropped art.
+The fixtures keep the dimensions, relevant script statements and settings that the tests depend on, but use plain grey images instead of redistributing theme artwork. The tests still call the real resolver and renderer. They check recognition, layout and interactions, not whether a third-party theme's current artwork looks right. Fixture sources and instructions for extending them are in [tests/fixtures/themes/README.md](tests/fixtures/themes/README.md).
+
+### Optional installed-artwork checks
+
+Maintainers with the original reference collection can run the same assertions against installed files:
+
+```sh
+JTS_TEST_RESOURCE_PATH='/absolute/path/to/REAPER' lua tests/run.lua
+```
+
+The path is the REAPER resource folder containing `ColorThemes`. This mode requires the full reference collection, including historical/custom variants; missing inputs fail rather than silently skipping tests. It is not required for a contributor's PR. Give it a fresh `TMPDIR` too.
+
+The separate Python stdlib audit decodes 48 sprites at three densities and checks that no guide pixels sit inside the cropped art. It expects an unpacked Reapertips v1.90-compatible artwork folder, which you can choose explicitly:
+
+```sh
+python3 tests/asset_audit.py --theme-dir '/absolute/path/to/unpacked/theme/artwork'
+```
+
+This audit is specific to that sprite set, not a universal audit for any new theme.
 
 `tests/preview.py` is a developer aid that renders one frame to a PNG without REAPER, for comparing layout against a screenshot. It needs a private Python environment with `lupa`, `pillow` and `numpy`; Just the Strip itself does not. Its fonts and blending are approximations, so it is not evidence of what REAPER draws. `diagnostics/preview_0.3.0.png` is its output for the output strip.
 
