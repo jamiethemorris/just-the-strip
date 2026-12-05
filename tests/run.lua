@@ -5240,7 +5240,7 @@ test('send drag holds the pointer: nothing else lights up or is hit, a press see
   -- dragged up over an insert: the strip's own pointer stays on the send (hover is drawn from it)
   R.mouse(x,y,0);R.mouse(x,y,0);R.mouse(x,y,1);R.mouse(x,y-10,1)
   R.mouse(x,fy,1)
-  eq(v.mx,x);eq(v.my+(v.top_h or 0),y);assert(v.drag and v.drag.moved)
+  eq(v.mx,x);eq(v.my,y);assert(v.drag and v.drag.moved)
   assert(math.abs(R.vol.send-map.to_gain(map.to_position(.5)+(y-fy)/120))<1e-9,'the real pointer still sets the level')
   R.release();eq(v.choice['{A}'],nil);assert(not h.commands)
   -- still moving over the send, then seen down on an empty send slot: a drag if it goes on moving ...

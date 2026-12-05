@@ -4901,9 +4901,9 @@ function M:grab_start(hit,double,cap)
   self.drag.on_knob=self:on_knob(hit)
   if gr.kind=='send' then
     -- The level's drag holds the pointer, as the mixer's knob does: `pin` is where it was pressed (window coordinates).
-    local top=self.top_h or 0
+    -- (input runs with the pointer in window coordinates: the item panel's height is taken off only while drawing)
     self.drag.pos=self.mapping.to_position(gr.send.volume)
-    self.drag.pin={x=self.mx,y=self.my+top};self.drag.last_y=self.my+top
+    self.drag.pin={x=self.mx,y=self.my};self.drag.last_y=self.my
   end
 end
 -- While a send's level is dragged the pointer belongs to that drag alone. With js_ReaScriptAPI installed it is put back
@@ -4967,7 +4967,7 @@ function M:grab_update(d,cap,released)
   end
   if not d.undo then d.undo=self.model:begin_drag(gr.token,'send volume') end
   local fine=(d.mods&8)~=0 and .1 or 1
-  local y=self.ptr_y or self.my+(self.top_h or 0) -- the real pointer (the strip's own is held on the row)
+  local y=self.ptr_y or self.my -- the real pointer (the strip's own is held on the row)
   local dy=d.last_y-y;d.last_y=y
   if not released then self:pin_pointer(d,y) end
   if dy~=0 then
