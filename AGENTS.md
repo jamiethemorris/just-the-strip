@@ -48,3 +48,7 @@
 
 - When work reveals an important, non-obvious project constraint or recurring failure mode, check whether AGENTS.md or linked documentation already covers it. If not, suggest a concise addition and explain the concrete problem it would prevent. Ask before introducing a new standing requirement. Do not turn temporary workarounds, isolated bugs, task status or speculative preferences into rules. Keep detailed procedures in project documentation and link to them. The test is whether knowing this beforehand would materially change how the next agent should work.
 <!-- /shared-agent-conventions -->
+
+## Theme recognition
+
+- Match the structural assumptions used by the renderer, not incidental styling values. Before relaxing a check, establish which fields affect layout or rendering, and add regressions proving that supported cosmetic changes remain recognised while incompatible geometry still falls back. Recognition does not imply automatic reproduction of updated styling.

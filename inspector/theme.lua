@@ -909,7 +909,7 @@ local function bit_of(cfg)
     'set bitMInY + + h * Scale{0} -240 * -1 bitMShift{0}', 'set bitMSndY + + h * Scale{0} -282 * -1 bitMShift{0}',
     'set bitMDevY * Scale{0} 41', 'set bitMListY * Scale{0} 55', 'set bitMInnerW + w * Scale{0} -5',
     'set mcp.custom.bitMPlus h>=bitMNeedDev{0} * Scale [4 44 10 10] [0]',
-    'set mcp.fxlist.font Scale{0}==1 [2 20 40 200] Scale{0}==1.25 [18 25 50 250] Scale{0}==1.5 [7 30 60 300] [12 40 80 400]',
+
     'set mcp.fxlist.margin * [Scale Scale Scale Scale 1 Scale Scale Scale] [18 0 4 0 0 0 20 2]',
     'set mcp.recmon h>=bitMNeedIn{0} + [0 bitMInY] * Scale [4 0 16 16] [0]',
     'set mcp.recinput h>=bitMNeedIn{0} + [0 bitMInY] * Scale + [20 0 64 16] [0 0 bitMX{0} 0] [0]', 'set mcp.recinput.color [215 215 215]',
@@ -934,7 +934,9 @@ local function bit_of(cfg)
   }) do
     if not script:find(' '..s..' ',1,true) then return false end
   end
-  return true
+  -- Font vectors also carry list sizing. Allow the changed third field, which this
+  -- renderer does not use, while retaining the supported font IDs, row heights and scaling.
+  return script:find(' set mcp%.fxlist%.font Scale{0}==1 %[2 20 %d+ 200%] Scale{0}==1%.25 %[18 25 %d+ 250%] Scale{0}==1%.5 %[7 30 %d+ 300%] %[12 40 %d+ 400%] ') ~= nil
 end
 local function layout_of(cfg)
   if cfg:sub(1,600):find('Reapertips',1,true) then

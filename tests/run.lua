@@ -1665,6 +1665,32 @@ test('TK Theme (Dark and Light): its default strip in rounded windows from one s
   local back=assert(Theme.resolve(env.cache..'/changed',env));eq(back.layout,'default7');eq(back.tk,nil)
 end)
 
+test('TK Theme Bit: font-setting updates retain recognition without accepting changed row heights or geometry (installed-theme fixture)', function()
+  local h=dofile('tests/synthetic.lua').host()
+  local Theme=dofile('inspector/theme.lua')
+  local env={cache=h.cache..'/bit-font',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
+  local source=assert(Theme.resolve(os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/TK Theme Bit.ReaperThemeZip',env))
+  local function classify(font,from,to)
+    local cfg,n=source.rtconfig:gsub('set mcp%.fxlist%.font[^\r\n]*',font)
+    assert(n==1)
+    if from then cfg,n=cfg:gsub(from,to);assert(n==1) end
+    env.mkdir(env.cache..'/fixture')
+    local f=assert(io.open(env.cache..'/fixture/rtconfig.txt','w'));f:write(cfg);f:close()
+    return assert(Theme.resolve(env.cache..'/fixture',env)).layout
+  end
+  local old='set mcp.fxlist.font Scale{0}==1 [2 20 40 200] Scale{0}==1.25 [18 25 50 250] Scale{0}==1.5 [7 30 60 300] [12 40 80 400]'
+  local updated='set mcp.fxlist.font Scale{0}==1 [2 20 80 200] Scale{0}==1.25 [18 25 100 250] Scale{0}==1.5 [7 30 120 300] [12 40 160 400]'
+  eq(classify(old),'bit')
+  eq(classify(updated),'bit')
+  eq(classify((updated:gsub('%[2 20 80 200%]','[2 21 80 200]'))),'generic')
+  eq(classify((updated:gsub('%[12 40 160 400%]','[12 42 160 400]'))),'generic')
+  eq(classify((updated:gsub('%[2 20 80 200%]','[3 20 80 200]'))),'generic')
+  eq(classify(updated,'set mcp%.volume %+ %[0 bitMBoxY%] %* Scale %+ %[46 3 31 124%]',
+    'set mcp.volume + [0 bitMBoxY] * Scale + [46 3 30 124]'),'generic')
+  eq(classify(updated,'set master%.mcp%.volume %+ %[0 bitMBoxY%] %* Scale %+ %[46 3 31 124%]',
+    'set master.mcp.volume + [0 bitMBoxY] * Scale + [46 3 30 124]'),'generic')
+end)
+
 test('TK Theme Bit: its name block on top, the racks in its devices area, its bottom block from the script, the master\'s own keys', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
