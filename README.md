@@ -4,7 +4,7 @@ A theme-aware dockable track and item inspector for REAPER, inspired by Logic's 
 
 There are a number of REAPER inspectors available, but I built this one because I wanted something that looks essentially identical to REAPER's own mixer, the way Logic's does. Rather than trying to parse every possible WALTER script, it reads your active theme's artwork and uses hand-made layouts for REAPER's stock themes and a set of popular community themes.
 
-It runs on REAPER's built-in Lua and `gfx` only. You don't need ReaImGui, SWS, the JS extension, or any extra packages or theme files.
+It runs on REAPER's built-in Lua and `gfx` only. 
 
 ## Install
 
@@ -34,8 +34,8 @@ Right-click empty panel space for Just the Strip's menu:
 - **Load theme...** / **Follow REAPER's theme:** pin a specific `.ReaperTheme`, `.ReaperThemeZip`, or unpacked theme folder, or follow whatever theme REAPER is using.
 - **Try full theme artwork (experimental):** for unrecognized themes, swaps the Default 7 fallback for a plain built-in strip dressed with more of that theme's own artwork. Control positions stay fixed, missing art falls back to drawn controls, and some images may not fit perfectly. Starts off each time you open Just the Strip.
 - **Use FTC Smart-freeze:** use FeedTheCat's Smart-freeze when freezing a track (if installed).
-- **Use custom FX browser** / **Choose browser action...:** choose your preferred FX-browser action from REAPER's Main Actions list for Add FX, empty FX slots and Replace FX. The choice is remembered even when the option is off. Choosing an action does not run it. REAPER's browser remains the default and the fallback if the chosen action is unavailable or the clicked strip is not the browser's selected-track target. TK FX Browser and Mini retain their automatic show/hide integration when their script action is chosen directly; other actions use track monitoring for placement and replacement, with limited window-state detection.
-- **Use script toggle as running/closed (optional):** leave off unless your chosen browser's action reports on/off to mean running/closed. When enabled, an on action is not run again and an observed on-to-off change cancels pending Add/Replace work. It cannot bring a hidden generic browser forward. Without this feedback, another click runs the action again; its own repeat-run behaviour applies.
+- **Use custom FX browser** / **Choose browser action...:** pick another FX browser script to open for Add FX, empty FX slots, and Replace FX. Just the Strip remembers the script even when this option is off. REAPER's built-in browser is the default, and Just the Strip falls back to it if the script is missing or if you click a strip that isn't the selected track. TK FX Browser and Mini keep their automatic show/hide support; other scripts work by watching the track for newly added FX to place or replace them, without full window tracking.
+- **Use script toggle as running/closed (optional):** leave this off unless your browser script uses its REAPER action toggle state (on/off) to report whether it's open or closed. When on, Just the Strip won't launch the script again while it's already open (though it can't bring a hidden window to the front), and closing the browser cancels a pending Add or Replace FX. When off, clicking again simply runs the script again and leaves repeat-run behavior up to the script.
 - **Show last selected track when none is selected:** off by default. When on, deselecting every track keeps the last selected one on screen (drawn as an unselected strip) instead of "Select a track". Its controls still work, but Freeze and the "for selected tracks" slot actions need the track selected in REAPER. It lets go if the track is deleted or you switch project tabs.
 - **Escape closes Just the Strip:** off by default so hitting Escape doesn't close the panel by accident.
 - **Close Just the Strip:** stops the script (you can also close the window or run the action again).
