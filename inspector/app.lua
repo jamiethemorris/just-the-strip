@@ -113,9 +113,10 @@ function M:menu()
   local full=self.view.options.full_theme_artwork
   local smart=self.view.options.smart_freeze==true
   local esc=self.escape_closes==true
+  local keep=self.view.model.keep_last==true
   local model=self.view.model;local tk=model.tk_fx_browser
   local function mark(which) return tk==which and '!' or model:tk_installed(which) and '' or '#' end -- greyed when that browser is not installed
-  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock Just the Strip|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..mark('main')..'Add FX with TK FX Browser|'..mark('mini')..'Add FX with TK FX Browser Mini|'..(esc and '!' or '')..'Escape closes Just the Strip|Close Just the Strip')
+  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock Just the Strip|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..mark('main')..'Add FX with TK FX Browser|'..mark('mini')..'Add FX with TK FX Browser Mini|'..(keep and '!' or '')..'Keep showing the last track when none is selected|'..(esc and '!' or '')..'Escape closes Just the Strip|Close Just the Strip')
   if choice==1 then
     local nextdock=(d&1)~=0 and (d&(~1)) or (d|1)
     self.g.dock(nextdock);self:put('dock',nextdock,true);self.view.drag=nil
@@ -132,8 +133,9 @@ function M:menu()
   elseif choice==8 then self:set_smart_freeze(not smart)
   elseif choice==9 then self:set_tk_fx_browser(tk~='main' and 'main' or nil)
   elseif choice==10 then self:set_tk_fx_browser(tk~='mini' and 'mini' or nil)
-  elseif choice==11 then self:set_escape_closes(not esc)
-  elseif choice==12 then self:stop() end
+  elseif choice==11 then self:set_keep_last_track(not keep)
+  elseif choice==12 then self:set_escape_closes(not esc)
+  elseif choice==13 then self:stop() end
 end
 function M:set_output(on)
   self.view.options.output_strip=on;self:put('output_strip',on and '1' or '0',true)
@@ -146,6 +148,10 @@ function M:set_hide_item_props_empty(on)
 end
 function M:set_smart_freeze(on)
   on=on==true;self.view.options.smart_freeze=on;self:put('smart_freeze',on and '1' or '0',true)
+end
+-- Off unless chosen: with no track selected the strip shows "Select a track", as it always has.
+function M:set_keep_last_track(on)
+  on=on==true;self.view.model.keep_last=on;self:put('keep_last_track',on and '1' or '0',true)
 end
 -- Off unless chosen: Escape is easy to hit by accident while the Inspector has keyboard focus.
 function M:set_escape_closes(on)
@@ -193,6 +199,7 @@ function M:start()
     on_time_fmt_change=function(fmt) self:put('item_time_fmt',fmt,true) end,
     smart_freeze=self:get('smart_freeze')=='1',set_smart_freeze=function(on) self:set_smart_freeze(on) end})
   local tk=self:get('tk_fx_browser');self.view.model.tk_fx_browser=(tk=='main' or tk=='mini') and tk or nil
+  self.view.model.keep_last=self:get('keep_last_track')=='1'
   self.escape_closes=self:get('escape_closes')=='1'
   self:put('error',err or '');self:receipt('running');return true
 end
