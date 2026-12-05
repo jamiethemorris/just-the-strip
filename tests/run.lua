@@ -369,7 +369,7 @@ test('output strip: master by default, clicked send destination, parent folder, 
     g.mouse_cap=cap;v:frame();g.mouse_cap=0;v:frame()
   end
   size(171);eq(v.out_snapshot,nil);assert(v.hits.output,'output row exists even without room for the strip')
-  h.touched=h.a;press('send1',1);eq(h.commands[#h.commands],40293);eq(v.choice['{A}'],nil) -- too narrow: routing as before
+  h.commands={};h.touched=h.a;press('send1',1);eq(#h.commands,0);eq(v.choice['{A}'],nil) -- too narrow: no output selection or routing
   size(180);local o=assert(v.out_snapshot);eq(o.track,h.master);assert(o.master);eq(v.shown_main,true)
   assert(v.hits['out:D_VOL'] and v.hits['out:B_MUTE'] and v.hits['out:FX'] and v.hits['out:fx1'])
   for _,id in ipairs({'out:I_RECARM','out:I_RECMON','out:I_SOLO','out:I_RECINPUT','out:I_RECMODE','out:output'}) do eq(v.hits[id],nil) end
@@ -385,7 +385,7 @@ test('output strip: master by default, clicked send destination, parent folder, 
   press('out:B_MUTE',1);eq(h.b.values.B_MUTE,1)
   press('output',1);eq(v.out_snapshot.track,h.master)                                         -- output row switches back
   h.a.values.I_MIDIHWOUT=0;h.GetMIDIOutputName=function() return true,'MIDI Interface' end;v:frame()
-  eq(v.snapshot.sends[1].kind,'midi');press('send1',1);eq(h.commands[#h.commands],40293);eq(v.out_snapshot.track,h.master)
+  eq(v.snapshot.sends[1].kind,'midi');press('send1',1);eq(#h.commands,commands);eq(v.out_snapshot.track,h.master)
   h.a.values.I_MIDIHWOUT=-1;v:frame()
   h.a.parent=h.b;v:frame();eq(v.out_snapshot.track,h.b)                                        -- folder child: parent send
   local label=false
@@ -4109,9 +4109,9 @@ test('send double-click: routing window for audio sends, single click still pick
   -- another track was touched last: no window, a note instead
   h.touched=h.b;h.clock=110;click(0);h.clock=110.1;click(0);eq(#h.commands,1);assert(v.notice and v.notice.text:find('Click this track in REAPER once',1,true))
   v.notice=nil
-  -- no output strip (narrow panel): a single click already opens routing, as before
+  -- no output strip (narrow panel): a single click opens nothing
   h.touched=h.a;h.clock=120;R.mouse(0,0,0);local g_w=g.w;g.w=171*2;v:frame();eq(v.out_snapshot,nil)
-  h.clock=120;click(0);eq(#h.commands,2);g.w=g_w;v:frame()
+  h.clock=120;click(0);eq(#h.commands,1);g.w=g_w;v:frame()
   -- modifiers: Shift mutes, even right after another click; no routing
   local n=#h.commands
   h.clock=130;click(0);h.clock=130.1;click(8);eq(h.send.mute,1);eq(#h.commands,n);eq(h.writes[#h.writes][3],'B_MUTE')
@@ -4120,13 +4120,13 @@ test('send double-click: routing window for audio sends, single click still pick
   h.send.mute=0;h.clock=160;click(16);eq(h.send.present,false);eq(#h.commands,n);eq(h.open,0)               -- Alt: remove
 end)
 
-test('send and hardware double-click on the inspected track opens routing; MIDI and empty rows keep their old click', function()
+test('hardware send names open routing only on double-click; empty rows still open on single-click', function()
   local R=send_rig();local h,g,v=R.h,R.g,R.v
   h.touched=h.a;h.clock=100
   local function click(id,cap) R.press(id,cap);R.release() end
   eq(v.snapshot.sends[1].kind,'hw')
-  click('send1');eq(h.commands[#h.commands],40293);local n=#h.commands           -- hardware output: routing already on the first click
-  h.clock=100.1;click('send1');eq(#h.commands,n+1)                                -- the double-click opens it for sure
+  click('send1');assert(not h.commands);local n=0                               -- hardware output: no routing on the first click
+  h.clock=100.1;click('send1');eq(#h.commands,n+1);eq(h.commands[1],40293)         -- double-click opens routing
   h.clock=110;R.mouse(0,0,0);click('sendadd3');eq(#h.commands,n+2)                               -- an empty slot: unchanged
   h.clock=120;R.mouse(0,0,0);eq(#h.writes,0);eq(#h.undos,0)
 end)
@@ -5233,7 +5233,7 @@ test('Item Properties palette: Neptune, reARK, PhaseLab and CSIX take the strip\
   rgb_eq(pal({layout='generic',full_art=true,colors={mcp_fx_normal=ink,col_seltrack=seltrack}},{mcp_bg={31,36,42},mcp_fxlist_norm={51,51,51}}).bg,seltrack)
 end)
 
-test('send drag holds the pointer: nothing else lights up or is hit, a press seen late on a clickable slot waits to see which was meant, and js_ReaScriptAPI puts the pointer back', function()
+test('send drag holds hover on its row and a press seen late on a clickable slot waits to see which was meant', function()
   local R=send_rig();local h,g,v=R.h,R.g,R.v;h.hw=false;h.touched=h.a;v:frame()
   local x,y=R.center('send1');local map=v.mapping
   local fx=v.hits.fx2;local fy=fx.y+fx.h/2;assert(fy<y)
@@ -5256,29 +5256,123 @@ test('send drag holds the pointer: nothing else lights up or is hit, a press see
   R.vol.send=.5;v:frame();w=#h.writes
   h.clock=210;R.mouse(x,y+6,0);R.mouse(x,y+3,0);R.mouse(ax,ay,1);R.release()
   eq(h.commands[#h.commands],40293);eq(#h.writes,w)
-  -- with js_ReaScriptAPI the pointer is put back on the press point after each frame, and travel is counted from there
-  local moves,at={},{0,0}
-  h.JS_Mouse_SetPosition=function(sx,sy) moves[#moves+1]={sx,sy};at={sx,sy} end
-  h.GetMousePosition=function() return at[1],at[2] end
-  g.clienttoscreen=function(cx,cy) return cx+1000,cy+500 end
-  R.vol.send=.5;v:frame();h.clock=220
-  local function real() at={g.mouse_x+1000,g.mouse_y+500} end                     -- (the screen's pointer, where the window's is)
-  local function go(px,py) g.mouse_x,g.mouse_y,g.mouse_cap=px*v.scale,py*v.scale,1;real();v:frame() end
-  R.mouse(x,y,0);R.mouse(x,y,0);R.mouse(x,y,1);go(x,y-12)
-  eq(#moves,1);eq(moves[1][1],math.floor(x*v.scale+1000+.5));eq(moves[1][2],math.floor(y*v.scale+500+.5))
-  local one=map.to_gain(map.to_position(.5)+12/120);assert(math.abs(R.vol.send-one)<1e-9)
-  R.mouse(x,y,1);assert(math.abs(R.vol.send-one)<1e-9,'back on the press point: no travel');eq(#moves,1)
-  go(x,y-12);go(x,y-12)                                                           -- the same step every frame: each one counts
-  assert(math.abs(R.vol.send-map.to_gain(map.to_position(.5)+36/120))<1e-9);eq(#moves,3);R.release()
-  -- a pointer that does not go where it is put is left free: travel is then counted from where it really is
-  h.JS_Mouse_SetPosition=function(sx,sy) moves[#moves+1]={sx,sy} end
-  R.vol.send=.5;v:frame();h.clock=230
-  R.mouse(x,y,0);R.mouse(x,y,0);R.mouse(x,y,1);go(x,y-12);go(x,y-12);go(x,y-18)
-  eq(#moves,4);assert(math.abs(R.vol.send-map.to_gain(map.to_position(.5)+18/120))<1e-9);R.release()
-  -- nor is it moved at all when the window and the screen disagree about where it is
-  at={-50,-50};R.vol.send=.5;v:frame();h.clock=240
-  R.mouse(x,y,0);R.mouse(x,y,0);R.mouse(x,y,1);R.mouse(x,y-12,1);R.mouse(x,y-18,1)
-  eq(#moves,4);assert(math.abs(R.vol.send-map.to_gain(map.to_position(.5)+18/120))<1e-9);R.release()
+end)
+
+test('send names: disabled or narrow output strip never makes a single click open routing, including MIDI output', function()
+  for _,mode in ipairs({'wide','narrow','off'}) do
+    for _,kind in ipairs({'send','hw','midi'}) do
+      local R=send_rig(mode=='narrow' and 171 or 180);local h,v=R.h,R.v
+      if mode=='off' then v.options.output_strip=false end
+      if kind=='midi' then
+        h.a.values.I_MIDIHWOUT=0;h.GetMIDIOutputName=function() return true,'MIDI Interface' end
+      end
+      v:frame();h.touched=h.a;h.clock=100
+      local id=kind=='hw' and 'send1' or 'send2';eq(v.snapshot.sends[tonumber(id:sub(-1))].kind,kind)
+      R.mouse(0,0,0);R.press(id);R.release();assert(not h.commands,'single click must not open Routing: '..mode..' '..kind)
+      if kind=='send' and mode=='wide' then eq(v.choice['{A}'],h.b) else eq(v.choice['{A}'],nil) end
+      h.clock=100.1;R.press(id);R.release();eq(#h.commands,1);eq(h.commands[1],40293)
+      -- Modifier double-clicks must not invoke the name's Routing action, even for non-draggable MIDI output.
+      for _,cap in ipairs({4,8,16,8|16}) do
+        if kind=='midi' then
+          h.clock=h.clock+1;R.press(id,cap);R.release();h.clock=h.clock+.1;R.press(id,cap);R.release()
+          eq(#h.commands,1)
+        end
+      end
+      h.clock=h.clock+1;R.mouse(0,0,0)
+      v.send_offset=#v.snapshot.sends;v:frame() -- expose the trailing empty slot even when every visible row was occupied
+      local empty
+      for i=1,v.send_box.rows do if v.hits['sendadd'..i] then empty='sendadd'..i;break end end
+      assert(empty,'empty send slot is reachable');R.press(empty);R.release();eq(#h.commands,2);eq(h.commands[2],40293)
+      eq(h.open or 0,0)
+    end
+  end
+end)
+
+-- These tests exercise the knob-mode request, not native cursor hiding or virtualized OS input.
+test('send knob mode: starts only after movement, survives host-preserved capture bits and releases cleanly with Item Properties visible', function()
+  for _,case in ipairs({{'macOS-arm64',2},{'OSX64',1},{'Win64',1},{'Other',1}}) do
+    local R=send_rig();local h,g,v=R.h,R.g,R.v
+    h.hw=false;h.GetOS=function() return case[1] end
+    g.ext_retina=case[2];g.w=360*case[2];g.h=700*case[2];v:frame();eq(v.scale,case[2])
+    attach_items(h,{});v:frame();assert(v.top_h>0,'visible Item Properties headers above the strip')
+    local x,y=R.center('send1');local start=v.mapping.to_position(.5)
+    R.mouse(x,y,0);R.press('send1')
+    local d=assert(v.drag);eq(d.moved,false);eq(g.mouse_cap&65536,0);eq(d.last_y,y)
+    R.mouse(x,y-6,1);eq(g.mouse_cap,1|65536);eq(d.last_y,y-6)
+    v:frame();eq(v.drag,d);eq(g.mouse_cap,1|65536) -- host leaves the script-set bit in place
+    eq(v.mx,x);eq(v.my,y);eq(d.pin.y,y);eq(d.hit.id,'send1')
+    assert(math.abs(R.vol.send-v.mapping.to_gain(start+6/120))<1e-9,'stationary frame adds no travel or panel-height offset')
+    R.mouse(x,y-12,1|8|65536);eq(g.mouse_cap,1|8|65536);eq(v.drag,d)
+    local expected=v.mapping.to_gain(start+(6+6*.1)/120)
+    assert(math.abs(R.vol.send-expected)<1e-9,'Shift fine drag ignores the capture bit')
+    v:frame();eq(g.mouse_cap,1|8|65536);eq(v.drag,d)
+    R.mouse(x,y-12,8|65536) -- host preserves knob mode even when the button comes up
+    eq(g.mouse_cap,8);eq(v.drag,nil);eq(v.model.drag_edit,nil)
+    assert(math.abs(R.vol.send-expected)<1e-9);eq(#h.undos,1);eq(h.open,0);assert(not h.commands)
+    -- The cached previous cap can still contain the knob bit; the next press must be a clean single click.
+    h.touched=h.a;h.clock=h.clock+1
+    R.mouse(x,y,1);assert(v.drag and not v.drag.moved);eq(g.mouse_cap&65536,0)
+    R.release();eq(v.choice['{A}'],h.b);assert(not h.commands)
+    h.clock=h.clock+.1;R.press('send1');R.release();eq(#h.commands,1);eq(h.commands[1],40293)
+  end
+end)
+
+test('send knob mode: release and cancellation clear only the knob bit and finish Undo once', function()
+  for _,why in ipairs({'release-update','clear','selection','route','menu'}) do
+    local R=send_rig();local h,g,v=R.h,R.g,R.v;h.hw=false;v:frame()
+    local x,y=R.center('send1')
+    R.mouse(x,y,0);R.press('send1');R.mouse(x,y-6,1)
+    eq(g.mouse_cap,1|65536);local d=assert(v.drag);local w=#h.writes
+    if why=='release-update' then
+      g.mouse_cap=8|65536
+      assert(v:grab_update(d,g.mouse_cap,true));eq(g.mouse_cap,8)
+      v:clear_drag()
+    elseif why=='clear' then
+      g.mouse_cap=1|8|65536;v:clear_drag();eq(g.mouse_cap,1|8)
+    else
+      if why=='selection' then h.selected=h.b
+      elseif why=='route' then h.send.dest=h.master end
+      R.mouse(x,y-6,(why=='menu' and 3 or 1)|65536)
+      eq(g.mouse_cap,why=='menu' and 3 or 1)
+    end
+    eq(v.drag,nil);eq(v.model.drag_edit,nil);eq(#h.undos,1);eq(#h.writes,w);eq(h.open,0)
+    v:clear_drag();R.release();eq(g.mouse_cap&65536,0);eq(#h.undos,1);eq(#h.writes,w)
+  end
+end)
+
+test('send knob mode: older hosts ignoring the bit retain row hover and ordinary pointer travel without extensions', function()
+  local R=send_rig();local h,g,v=R.h,R.g,R.v;h.hw=false;v:frame()
+  eq(h.JS_Mouse_SetPosition,nil);h.GetMousePosition=nil;g.clienttoscreen=nil
+  local x,y=R.center('send1');local start=v.mapping.to_position(.5)
+  R.mouse(x,y,0);R.press('send1');R.mouse(x,y-6,1);eq(g.mouse_cap&65536,65536)
+  -- Each sample omits the requested bit, as on an older host; the strip still owns hover.
+  R.mouse(x,y-9,1);eq(g.mouse_cap&65536,65536);eq(v.mx,x);eq(v.my,y)
+  assert(math.abs(R.vol.send-v.mapping.to_gain(start+9/120))<1e-9)
+  R.release();eq(g.mouse_cap,0);assert(not h.commands);eq(#h.undos,1)
+end)
+
+test('send knob mode: quick-drag lookback and pending presses keep hover separate from virtualized travel', function()
+  for _,pending in ipairs({false,true}) do
+    local R=send_rig();local h,g,v=R.h,R.g,R.v;h.hw=false
+    attach_items(h,{});v:frame();assert(v.top_h>0)
+    local x,y=R.center('send1');local start=v.mapping.to_position(.5)
+    local rest_y,press_y=y,y-10
+    if pending then
+      rest_y=y+3;press_y=select(2,R.center('sendadd2'))
+      R.mouse(x,y+6,0);R.mouse(x,rest_y,0)
+    else R.mouse(x,y,0);R.mouse(x,y,0) end
+    R.mouse(x,press_y,1);local d=assert(v.drag)
+    eq(d.pin.y,rest_y);eq(d.hit.id,'send1')
+    if pending then eq(d.pending,true);eq(d.last_y,rest_y);eq(g.mouse_cap&65536,0)
+    else eq(d.last_y,press_y);eq(g.mouse_cap&65536,65536) end
+    R.mouse(x,press_y-2,1|65536);eq(d.last_y,press_y-2);eq(g.mouse_cap&65536,65536)
+    v:frame();eq(v.mx,x);eq(v.my,rest_y)
+    R.mouse(x,press_y-4,1|65536);eq(d.last_y,press_y-4)
+    local expected=v.mapping.to_gain(start+(rest_y-press_y+4)/120)
+    assert(math.abs(R.vol.send-expected)<1e-9,'lookback travel counts once, then each virtualized delta')
+    R.mouse(x,press_y-4,65536);eq(g.mouse_cap,0)
+    assert(math.abs(R.vol.send-expected)<1e-9);assert(not h.commands);eq(#h.undos,1)
+  end
 end)
 
 for _, t in ipairs(tests) do

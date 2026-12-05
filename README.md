@@ -4,7 +4,7 @@ A theme-aware dockable track and item inspector for REAPER, inspired by Logic's 
 
 There are a number of REAPER inspectors available, but I built this one because I wanted something that looks essentially identical to REAPER's own mixer, the way Logic's does. Rather than trying to parse every possible WALTER script, it reads your active theme's artwork and uses hand-made layouts for REAPER's stock themes and a set of popular community themes.
 
-It runs on REAPER's built-in Lua and `gfx` only. 
+It runs on REAPER's built-in Lua and `gfx` only (no extensions required). Hidden-cursor knob mode while dragging send levels requires REAPER 7.83 or newer; on older versions, send drags still work with a normal pointer.
 
 ## Install
 
@@ -64,10 +64,10 @@ When the window is wide enough for two strips, a second full strip appears on th
 - Click any **track send** in the send rack to switch the output strip to that destination track. Click the pinned **Master send / Parent send** row at the bottom of the send rack to switch back. A small bar on the left marks which destination is currently shown, and the choice is remembered per track until you close Just the Strip.
 - Everything on the output strip works directly on that destination track (fader, pan, mute, FX, sends, automation). It updates automatically when you select a different track or delete the destination.
 - Right-click the Master/Parent send row to toggle the master/parent send on or off.
-- MIDI and hardware output rows aren't tracks, so clicking them opens REAPER's routing window instead.
+- MIDI and hardware output rows aren't tracks, so double-click them to open REAPER's routing window.
 - The master strip omits track-only controls (record arm, monitoring, input, record mode, polarity, and its own output row) and shows inserts only in its rack. When wide enough, its meter shows per-channel peaks and loudness.
 
-If you turn off **Show output strip** or narrow the window to a single strip, clicking a send opens the routing window instead.
+If you turn off **Show output strip** or narrow the window to a single strip, double-click a send's name to open the routing window.
 
 ## Controls
 
@@ -77,7 +77,7 @@ Top to bottom on a track strip:
 - **FX rack:** click a plug-in to show or hide its floating window, or click an empty slot to add FX. REAPER's built-in "Add FX" browser always targets the last track clicked in REAPER, so if that's a different track, Just the Strip opens the FX chain instead and tells you. Scroll with the mouse wheel once the rack is full.
   - Modifiers match REAPER's default mixer behavior: **Shift-click** bypasses, **Alt/Option-click** removes, **Cmd/Ctrl-click** opens the FX chain, **Shift+Cmd/Ctrl-click** offlines, and **Alt/Option+Shift-click** bypasses that slot across selected tracks (add **Cmd/Ctrl** for all tracks).
   - Right-click opens Just the Strip's own FX menu, modeled on REAPER's (scripts can't open REAPER's native menu). Copy, Cut, and Paste work between tracks inside Just the Strip using its own clipboard.
-- **Send rack:** lists hardware outputs, MIDI hardware output (in cyan), and track sends with level knobs. Click a track send to view its destination in the output strip; click an empty slot to open routing, or right-click it to add a send. **Shift-click** mutes, **Alt/Option-click** removes, and **Alt/Option+Shift-click** mutes across selected tracks (add **Cmd/Ctrl** for all tracks). Drag a send up or down to change its level: the name shows the level while you drag, and a bar behind the name (in the destination track's color) shows how high it is. Double-click a send's knob to set it to 0 dB; double-click its name to open the routing window.
+- **Send rack:** lists hardware outputs, MIDI hardware output (in cyan), and track sends with level knobs. Click a track send to view its destination in the output strip; click an empty slot to open routing, or right-click it to add a send. **Shift-click** mutes, **Alt/Option-click** removes, and **Alt/Option+Shift-click** mutes across selected tracks (add **Cmd/Ctrl** for all tracks). Drag a send up or down to change its level: the name shows the level while you drag, and a bar behind the name (in the destination track's color) shows how high it is. On REAPER 7.83+, dragging a send hides the cursor in native knob mode (older versions keep the normal pointer). Double-click a send's knob to set it to 0 dB; double-click its name to open the routing window.
 - **FX button and bypass light:** opens the FX chain and toggles chain bypass.
 - **Pan:** follows the track's current pan mode (single knob for balance, pan + width knobs for stereo pan, two horizontal sliders for dual pan). **Shift-drag** for fine control; double-click to reset. Double-click the pan text (such as "center") to type an exact value, like `30L`, `30R` or `center`. Right-click for pan mode and pan law.
 - **Input and record mode:** click for menus covering audio/MIDI inputs and common record modes (ReaRoute and multichannel inputs aren't listed).

@@ -4525,12 +4525,17 @@ function M:strip(s,W,H)
         elseif shift then m:send_edit(s,send,'mute')
         elseif send.kind=='send' and not s.owner and self.root:output_enabled() and self.root.width>=2*STRIP then
           self.root.choice[s.guid]=send.dest -- show this send's destination in the output strip
-        else self:show_routing(s) end
+        end
       end,function() self:send_menu(s,send) end)
       if send.kind=='send' or send.kind=='hw' then -- audio sends: drag for level; double-click the name for routing, the knob for 0 dB
         sendhit.grab={kind='send',token=s,send=send}
         if knob then sendhit.grab.knob={x=sendhit.x+W-21,w=14}
         elseif kx then sendhit.grab.knob={x=sendhit.x+kx,w=ksize} end
+      else -- MIDI outputs have no level drag, but their name has the same double-click contract.
+        sendhit.double=function()
+          local cap=self.g.mouse_cap or 0
+          if (cap&(4|8|16))==0 then self:show_routing(s) else sendhit.action(cap) end
+        end
       end
       if not s.owner and self.root.shown_send and self.root.shown_send.index==send.index and send.kind=='send' then
         self:rect(inset and inset+.5 or 2.5,y+2,1.5,srow-4,c) -- marks the send whose destination the output strip shows
@@ -4900,35 +4905,17 @@ function M:grab_start(hit,double,cap)
     time=self.r.time_precise()}
   self.drag.on_knob=self:on_knob(hit)
   if gr.kind=='send' then
-    -- The level's drag holds the pointer, as the mixer's knob does: `pin` is where it was pressed (window coordinates).
-    -- (input runs with the pointer in window coordinates: the item panel's height is taken off only while drawing)
+    -- Keep hover at the press point in window coordinates, even if a quick drag borrowed a resting row.
+    -- Native knob mode starts only after movement; input coordinates already include the item panel's height.
     self.drag.pos=self.mapping.to_position(gr.send.volume)
     self.drag.pin={x=self.mx,y=self.my};self.drag.last_y=self.my
   end
 end
--- While a send's level is dragged the pointer belongs to that drag alone. With js_ReaScriptAPI installed it is put back
--- where it was pressed after every frame, so it never leaves the row (and the level can travel any distance); without
--- it the pointer moves freely but the strip keeps treating it as resting on the row, so nothing else lights up under it.
+-- REAPER 7.83+ hides the cursor and virtualizes gfx mouse coordinates with mouse_cap bit 65536 (knob mode).
+-- Hold strip hover on the send row independently: on older hosts that ignore the bit, only the real cursor moves.
 function M:send_capture()
   local d=self.drag
   return d and d.grab and d.grab.kind=='send' and d.moved and d or nil
-end
-function M:pin_pointer(d,y)
-  local r,g=self.r,self.g
-  if d.free or not (r.JS_Mouse_SetPosition and r.GetMousePosition and g.clienttoscreen) or y==d.pin.y then return end
-  if not d.checked then -- once: the window's own idea of where the pointer is must agree with the screen's, or it is left alone
-    local cx,cy=g.clienttoscreen(g.mouse_x or 0,g.mouse_y or 0)
-    local mx,my=r.GetMousePosition()
-    d.checked=true
-    if not (cx and mx) or math.abs(cx-mx)>2 or math.abs(cy-my)>2 then d.free=true;return end
-  end
-  local sx,sy=g.clienttoscreen(d.pin.x*self.scale,d.pin.y*self.scale)
-  if not sx then return end
-  sx,sy=math.floor(sx+.5),math.floor(sy+.5)
-  r.JS_Mouse_SetPosition(sx,sy)
-  -- Travel is counted from the press point only once the pointer is seen there; if it is not, it is left free.
-  local nx,ny=r.GetMousePosition()
-  if nx and math.abs(nx-sx)<=1 and math.abs(ny-sy)<=1 then d.last_y=d.pin.y else d.free=true end
 end
 -- Which FX rack (inspected or output strip) the pointer is over, and the slot/position a drop there would land at.
 function M:fx_target()
@@ -4954,6 +4941,9 @@ end
 -- One frame of a held (or just released) press. False: the drag has gone stale and is cancelled.
 function M:grab_update(d,cap,released)
   local gr=d.grab
+  if released and gr.kind=='send' and self.g.mouse_cap and (self.g.mouse_cap&65536)~=0 then
+    self.g.mouse_cap=self.g.mouse_cap&~65536
+  end
   if not released then d.mods=cap end
   if not d.moved then
     local start=gr.kind=='send' and SEND_START or DRAG_START
@@ -4965,11 +4955,12 @@ function M:grab_update(d,cap,released)
     d.target=self:fx_target()
     return self.model:fx_ok(gr.token,gr.fx)
   end
+  -- Request native knob mode each held frame; no extension or OS cursor warping is needed.
+  if gr.kind=='send' and d.moved and not released then self.g.mouse_cap=(self.g.mouse_cap or 0)|65536 end
   if not d.undo then d.undo=self.model:begin_drag(gr.token,'send volume') end
   local fine=(d.mods&8)~=0 and .1 or 1
   local y=self.ptr_y or self.my -- the real pointer (the strip's own is held on the row)
   local dy=d.last_y-y;d.last_y=y
-  if not released then self:pin_pointer(d,y) end
   if dy~=0 then
     d.pos=clamp(d.pos+dy/SEND_TRAVEL*fine,0,1)
     d.value=self.mapping.to_gain(d.pos)
@@ -5085,10 +5076,13 @@ end
 -- Finish live control edits before discarding their UI capture, including cancellation.
 function M:clear_drag()
   local root=self.root or self
+  local g=root.g
+  if g.mouse_cap and (g.mouse_cap&65536)~=0 then g.mouse_cap=g.mouse_cap&~65536 end
   root.drag=nil;root.model:end_drag()
 end
 function M:input(s)
   local g=self.g
+  -- Knob mode may survive in the sampled cap/prev_cap; buttons and modifiers use only their own bits.
   local cap=g.mouse_cap or 0;local pressed=(cap&1)~=0 and (self.prev_cap&1)==0
   local released=(cap&1)==0 and (self.prev_cap&1)~=0
   if self.drag and not self.model:valid(self.drag.token) then self:clear_drag() end
