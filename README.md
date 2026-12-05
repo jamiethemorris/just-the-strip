@@ -1,8 +1,8 @@
 # Just the Strip
 
-A dockable track and item inspector for REAPER, inspired by Logic's inspector.
+A theme-aware dockable track and item inspector for REAPER, inspired by Logic's inspector.
 
-There are other REAPER inspectors out there, but I built this one because I wanted something that looks pretty much identical to REAPER's own mixer, the way Logic's does. Rather than trying to parse every possible WALTER script, it reads your active theme's artwork and uses hand-made layouts for REAPER's stock themes and a set of popular community themes.
+There are a number of REAPER inspectors available, but I built this one because I wanted something that looks essentially identical to REAPER's own mixer, the way Logic's does. Rather than trying to parse every possible WALTER script, it reads your active theme's artwork and uses hand-made layouts for REAPER's stock themes and a set of popular community themes.
 
 It runs on REAPER's built-in Lua and `gfx` only. You don't need ReaImGui, SWS, the JS extension, or any extra packages or theme files.
 
@@ -20,7 +20,7 @@ then install **Just the Strip** from Browse packages. It shows up in the Actions
 
 **Updating:** close Just the Strip and run the action again. You don't need to restart REAPER.
 
-No theme artwork is bundled. Just the Strip reads the images from whichever theme REAPER is currently using.
+There is no theme artwork bundled. Just the Strip reads the images from whichever theme REAPER is currently using.
 
 ## Window and menu
 
@@ -34,7 +34,7 @@ Right-click empty panel space for Just the Strip's menu:
 - **Load theme...** / **Follow REAPER's theme:** pin a specific `.ReaperTheme`, `.ReaperThemeZip`, or unpacked theme folder, or follow whatever theme REAPER is using.
 - **Try full theme artwork (experimental):** for unrecognized themes, swaps the Default 7 fallback for a plain built-in strip dressed with more of that theme's own artwork. Control positions stay fixed, missing art falls back to drawn controls, and some images may not fit perfectly. Starts off each time you open Just the Strip.
 - **Use FTC Smart-freeze:** use FeedTheCat's Smart-freeze when freezing a track (if installed).
-- **Add FX with TK FX Browser** / **TK FX Browser Mini:** open TouristKiller's FX browser instead of REAPER's built-in one when clicking an empty FX slot (greyed out if not installed).
+- **Add FX with TK FX Browser** / **TK FX Browser Mini:** open TK FX browser instead of REAPER's built-in one when clicking an empty FX slot (greyed out if not installed).
 - **Escape closes Just the Strip:** off by default so hitting Escape doesn't close the panel by accident.
 - **Close Just the Strip:** stops the script (you can also close the window or run the action again).
 
@@ -47,7 +47,7 @@ At the top of the inspector (when the window is wide enough for two strips), REA
 - **Pitch / time properties:** pitch shift and time-stretch settings.
 - **Take media source:** source file details and actions.
 
-Click any section header to expand or collapse it. Your open/closed choices are remembered.
+Click any section header to expand or collapse it. Open/closed choices are remembered.
 
 ## Output strip
 
@@ -86,12 +86,14 @@ When multiple tracks are selected, Just the Strip follows the first selected reg
 
 By default, Just the Strip follows whatever theme REAPER is using and picks up theme switches within about a second. You can also pin a specific theme with **Load theme...**.
 
+Just the Strip recognizes themes by their mixer layout structure rather than by name, so custom mods and community themes built on REAPER's Default 6 or Default 7 will often work automatically using their own artwork and colors, as long as they keep the same basic strip arrangement.
+
 Supported themes with dedicated layouts:
 
-- **REAPER stock themes:** Default 7 (and compatible derivatives), Default 6 (and compatible derivatives like Neptune VI and PhaseLab 1.3/2.0), Default 4.0, Default 3.0
-- **Community themes:** Reapertips v1.95 (all color variants) and v1.90, 80gray v2.2 (all editions), theFRXST 3.three, Mydaw, CSIX AE-Narrow & SX, Flat Madness 5.1.0, iconEX, nvk_THEME, Horizon, WT Imperial V5 / WT Imperial / Imperial LCS-mod dark v3, ReaTools Ultimate V2.49.2, paRt, Realogix, and Echolot (FeedTheCat's mod)
+- **REAPER stock themes:** Default 7 (and compatible derivatives such as White Tie's AntiTheme), Default 6 (and compatible derivatives like Neptune VI and PhaseLab), Default 4.0, Default 3.0
+- **Community themes:** Reapertips, TK Theme (Dark/Gray/Bit), CSIX, nvk_THEME, Flat Madness, 80gray, paRt, ReaTools, Horizon, theFRXST 3.three, iconEX, WT Imperial V5 / WT Imperial / Imperial LCS-mod dark v3,  Realogix, Mydaw, and Echolot (FeedTheCat's mod)
 
-For unrecognized themes, Just the Strip borrows the stock **Default 7** layout and artwork from REAPER's resource folder (or falls back to a plain strip if Default 7 isn't installed). When following REAPER's active theme, supported Theme Adjuster changes (on Default 7, Reapertips v1.95, and 80gray) update live.
+For unrecognized themes, Just the Strip borrows the stock **Default 7** layout and artwork from REAPER's resource folder. When following REAPER's active theme, supported Theme Adjuster changes (on Default 7, Reapertips v1.95, and 80gray) update live.
 
 For per-theme layout notes, Theme Adjuster coverage, and what isn't reproduced from each theme's native mixer, see [docs/themes.md](docs/themes.md).
 
