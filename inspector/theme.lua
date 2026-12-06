@@ -938,7 +938,47 @@ local function bit_of(cfg)
   -- renderer does not use, while retaining the supported font IDs, row heights and scaling.
   return script:find(' set mcp%.fxlist%.font Scale{0}==1 %[2 20 %d+ 200%] Scale{0}==1%.25 %[18 25 %d+ 250%] Scale{0}==1%.5 %[7 30 %d+ 300%] %[12 40 %d+ 400%] ') ~= nil
 end
+-- Studio Graphite Console retains the normal Default 7 controls, but has a different
+-- finish and closes its macros with endMacro. Gate that family before the older,
+-- broad Default 7 recognizer so a changed rectangle cannot slip through it.
+local function graphite_of(cfg)
+  local source='\n'..cfg:gsub(';[^\r\n]*','')
+  if not source:find("custom%s+mcp%.custom%.panelShade%s+''%s+0%s+''%s+'console_mcp_shade'") then return nil end
+  local track=source:match('\n[ \t]*macro[ \t]+drawMcp[ \t]+thisLayout[ \t]+Scale[^\r\n]*([%s%S]-)\n[ \t]*[Ee]nd[Mm]acro%f[%W]')
+  local master=source:match('\n[ \t]*macro[ \t]+drawMasterMcp[ \t]+Scale[^\r\n]*([%s%S]-)\n[ \t]*[Ee]nd[Mm]acro%f[%W]')
+  if not track or not master then return false end
+  local script=' '..(track..' '..master):gsub('\\%s*[\r\n]+',' '):gsub('%s+',' ')..' '
+  for _,statement in ipairs({
+    'set mcpHeightAt200 / - h * Scale thisMcpfolderIndent{0} * 0.5 Scale',
+    'set mcpFormW * Scale [52 88]',
+    'set mcp.custom.sectionTop mcpForm{0}==3 + [sidebarWidth mcpListH{0} mcpWidth{0}] * Scale mcpHeightAt200{0}>Layout##thisLayout##-mcpNormalShowSecIn{0} [0 0 0 50] [0]',
+    'set mcp.custom.recinputBg_h mcpForm{0}==3 !mcp.custom.sectionTop{3} [0] + [mcp.custom.sectionTop mcp.custom.sectionTop] + [0 0 mcpWidth{0}] * Scale [6 6 -12 20]',
+    'set mcp.custom.recmodeBg_h mcpForm{0}==3 !mcp.custom.sectionTop{3} [0] + [mcp.custom.sectionTop mcp.custom.sectionTop] * Scale [6 30 40 20]',
+    'set mcp.custom.sectionPan mcpForm{0}==3 + + [sidebarWidth mcpListH{0} mcpWidth{0}] [0 mcp.custom.sectionTop{3}] mcpHeightAt200{0}<Layout##thisLayout##-mcpNormalShowSecPan{0} [0] * Scale !Layout##thisLayout##-verboseMcp{0} [0 0 0 30] [0 0 0 46]',
+    'set mcp.custom.sectionButtons mcpForm{0}==3 + [sidebarWidth] + [mcpWidth{0} mcp.custom.sectionPan] - + * Scale [-32 0 32] [0 mcp.custom.sectionPan{3} 0 h] + + [0 0 0 mcp.custom.sectionPan{1}] [0 0 0 mcp.custom.sectionPan{3}] [0 0 0 sectionBottomH{0}]',
+    'set mcp.custom.mcpDarkBox mcpForm{0}==3 + + [sidebarWidth mcp.custom.sectionPan w h] [0 mcp.custom.sectionPan{3}] * -1 + + [0 0 mcp.custom.sectionButtons sectionBottomH] [0 0 sidebarWidth mcp.custom.sectionPan{1}] [0 0 0 mcp.custom.sectionPan{3}]',
+    'set mcp.meter mcpForm{0}==3 + + * Scale [4 6 -32 -36] [mcp.custom.mcpDarkBox mcp.custom.mcpDarkBox mcp.custom.mcpDarkBox mcp.custom.mcpDarkBox] * [0 1 0 -1] [0 mcp.volume.label{3} 0 mcp.volume.label{3}]',
+    'set mcp.volume mcpForm{0}==3 + + [mcp.custom.mcpDarkBox mcp.custom.mcpDarkBox 0 mcp.custom.mcpDarkBox] + [mcp.custom.mcpDarkBox{2}] * Scale [-26 6 25 -36] * [0 1 0 -1] [0 mcp.volume.label{3} 0 mcp.volume.label{3}]',
+    'set mcp.recarm mcpForm{0}==3 + + [mcp.volume mcp.volume] * [0.5 1] [mcp.volume{2} mcp.volume{3}] * Scale [-12 4 24 20]',
+    'mcpFollow mcp.mute 20 20 0 1 3',
+    'mcpFollow mcp.solo 20 20 0 1 3',
+    'mcpFollow mcp.io 20 mcpIoH{0} 0 0 3',
+    'set mcp.custom.mcpNameBg mcpForm{0}==3 + + [0 mcp.custom.sectionBottom mcpWidth] * Scale + [0 0 0 24] [0 0 0 mcpFolderBalance{0}] [0 0 sidebarWidth]',
+    'set mcp.custom.mcpIdxBg mcpForm{0}==3 + + [0 mcp.custom.mcpNameBg mcpWidth] * Scale [0 0 0 20] [0 mcp.custom.mcpNameBg{3} sidebarWidth]',
+    'set mcp.fxlist.font + * Scale [0 18 80 80] Scale{0}==1 [7] Scale{0}==1.5 [10] [16]',
+    'set mcp.sendlist.font + * Scale [0 18 80 80] Scale{0}==1 [7] Scale{0}==1.5 [10] [16]',
+    'set master.mcp.custom.sectionPan + [0 0 master.mcp.size{0}] * Scale + [0 0 -32] !masterMcpVals{0} [0 0 0 30] [0 0 0 46]',
+    'set master.mcp.custom.darkBox - + + * Scale [6 0 -38] [0 master.mcp.custom.sectionPan master.mcp.size{0} h] [0 master.mcp.custom.sectionPan{3}] [0 0 0 master.mcp.custom.sectionPan]',
+    'set master.mcp.meter + master.mcp.custom.darkBox * Scale + !masterMcpLabels{0} [0 6 -24 -12] [0 6 -24 -26] !masterMcpVals{0} [0] [0 14 0 -14]',
+    'set master.mcp.volume + + [master.mcp.meter master.mcp.meter 0 master.mcp.meter] [master.mcp.meter{2}] * Scale [0 0 24]',
+  }) do
+    if not script:find(' '..statement..' ',1,true) then return false end
+  end
+  return true
+end
 local function layout_of(cfg)
+  local graphite=graphite_of(cfg)
+  if graphite~=nil then return graphite and 'default7' or 'generic' end
   if cfg:sub(1,600):find('Reapertips',1,true) then
     -- v1.95 redesigned the mixer strip (new sizes and artwork, a sidebar option); v1.90 and earlier share the first layout.
     return cfg:find('define_parameter%s+mcp_sidebar_w') and 'reapertips2' or 'reapertips'
@@ -1152,7 +1192,7 @@ local function finish(t, cfg, inis)
       end
     end
   end
-  if t.layout=='default7' then t.tk=tk_of(cfg) end
+  if t.layout=='default7' then t.graphite=graphite_of(cfg) or nil;t.tk=tk_of(cfg) end
   if t.tk then
     -- Every mixer label is Inter (its .ReaperTheme user fonts at 200%): 19 px for the lists, input, pan and readouts, 24 px for the name,
     -- 21 px for the track number; gfx sizes about 1.27 x the pixel em, as measured for the other themes' faces.

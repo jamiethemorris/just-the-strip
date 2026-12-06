@@ -100,7 +100,7 @@ Just the Strip recognizes themes by their mixer layout structure rather than by 
 
 Supported themes with dedicated layouts:
 
-- **REAPER stock themes:** Default 7 (and compatible derivatives such as White Tie's AntiTheme), Default 6 (and compatible derivatives like Neptune VI and PhaseLab), Default 4.0, Default 3.0
+- **REAPER stock themes:** Default 7 (and compatible derivatives such as White Tie's AntiTheme and Studio Graphite Console), Default 6 (and compatible derivatives like Neptune VI and PhaseLab), Default 4.0, Default 3.0
 - **Community themes:** Reapertips, TK Theme (Dark/Gray/Bit), CSIX, nvk_THEME, Flat Madness, 80gray, paRt, ReaTools, Horizon, theFRXST 3.three, iconEX, WT Imperial V5 / WT Imperial / Imperial LCS-mod dark v3,  Realogix, Mydaw, and Echolot (FeedTheCat's mod)
 
 For unrecognized themes, Just the Strip borrows the stock **Default 7** layout and artwork from REAPER's resource folder. When following REAPER's active theme, supported Theme Adjuster changes (on Default 7, Reapertips v1.95, and 80gray) update live.

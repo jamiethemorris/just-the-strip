@@ -3501,6 +3501,63 @@ set master.mcp.meter.rmsreadout.color [255 255 255 255 193 255 240 255]
 ; custom_mcp_paneltopleft
 ]=],
 }
+-- Studio Graphite Console: synthetic framing and fixed normal-strip contracts.
+local graphite_script=#scripts+1
+scripts[graphite_script]=[=[
+define_parameter textBrightness '.' 100
+define_parameter colorTrackLabels '.' 1
+define_parameter customColorDepthParam '.' 30
+define_parameter selectStrength '.' 25
+define_parameter selDot '.' 1
+define_parameter mcpDivOpacity '.' 80
+define_parameter mcpBgColR '.' 30
+define_parameter mcpBgColG '.' 33
+define_parameter mcpBgColB '.' 36
+define_parameter masterMcpBgColR '.' 43
+define_parameter masterMcpBgColG '.' 45
+define_parameter masterMcpBgColB '.' 48
+define_parameter LayoutA-verboseMcp '.' 0
+define_parameter LayoutA-mcpMeterReadout '.' 1
+define_parameter LayoutA-mcpMeterValsSel '.' 1
+define_parameter LayoutA-mcpMeterValsRecarm '.' 1
+define_parameter LayoutA-mcpNormalDarkButtons '.' 1
+define_parameter LayoutA-mcpNormalShowSecIn '.' 300
+define_parameter LayoutA-mcpNormalShowSecPan '.' 200
+define_parameter LayoutA-mcpNormalShowRoute '.' 1
+define_parameter LayoutA-mcpNormalShowSecFx '.' 1
+define_parameter LayoutA-mcpNormalShowEnv '.' 1
+define_parameter LayoutA-mcpNormalShowPhase '.' 1
+macro drawMcp thisLayout Scale
+set mcpHeightAt200 / - h * Scale thisMcpfolderIndent{0} * 0.5 Scale
+set mcpFormW * Scale [52 88]
+set mcpForm mcpWidth{0}<mcpFormW{0} [1] mcpWidth{0}<mcpFormW{1} [2] [3]
+set mcp.custom.sectionTop mcpForm{0}==3 + [sidebarWidth mcpListH{0} mcpWidth{0}] * Scale mcpHeightAt200{0}>Layout##thisLayout##-mcpNormalShowSecIn{0} [0 0 0 50] [0]
+set mcp.custom.recinputBg_h mcpForm{0}==3 !mcp.custom.sectionTop{3} [0] + [mcp.custom.sectionTop mcp.custom.sectionTop] + [0 0 mcpWidth{0}] * Scale [6 6 -12 20]
+set mcp.custom.recmodeBg_h mcpForm{0}==3 !mcp.custom.sectionTop{3} [0] + [mcp.custom.sectionTop mcp.custom.sectionTop] * Scale [6 30 40 20]
+set mcp.custom.sectionPan mcpForm{0}==3 + + [sidebarWidth mcpListH{0} mcpWidth{0}] [0 mcp.custom.sectionTop{3}] mcpHeightAt200{0}<Layout##thisLayout##-mcpNormalShowSecPan{0} [0] * Scale !Layout##thisLayout##-verboseMcp{0} [0 0 0 30] [0 0 0 46]
+set mcp.custom.sectionButtons mcpForm{0}==3 + [sidebarWidth] + [mcpWidth{0} mcp.custom.sectionPan] - + * Scale [-32 0 32] [0 mcp.custom.sectionPan{3} 0 h] + + [0 0 0 mcp.custom.sectionPan{1}] [0 0 0 mcp.custom.sectionPan{3}] [0 0 0 sectionBottomH{0}]
+set mcp.custom.mcpDarkBox mcpForm{0}==3 + + [sidebarWidth mcp.custom.sectionPan w h] [0 mcp.custom.sectionPan{3}] * -1 + + [0 0 mcp.custom.sectionButtons sectionBottomH] [0 0 sidebarWidth mcp.custom.sectionPan{1}] [0 0 0 mcp.custom.sectionPan{3}]
+set mcp.meter mcpForm{0}==3 + + * Scale [4 6 -32 -36] [mcp.custom.mcpDarkBox mcp.custom.mcpDarkBox mcp.custom.mcpDarkBox mcp.custom.mcpDarkBox] * [0 1 0 -1] [0 mcp.volume.label{3} 0 mcp.volume.label{3}]
+set mcp.volume mcpForm{0}==3 + + [mcp.custom.mcpDarkBox mcp.custom.mcpDarkBox 0 mcp.custom.mcpDarkBox] + [mcp.custom.mcpDarkBox{2}] * Scale [-26 6 25 -36] * [0 1 0 -1] [0 mcp.volume.label{3} 0 mcp.volume.label{3}]
+set mcp.recarm mcpForm{0}==3 + + [mcp.volume mcp.volume] * [0.5 1] [mcp.volume{2} mcp.volume{3}] * Scale [-12 4 24 20]
+mcpFollow mcp.mute 20 20 0 1 3
+mcpFollow mcp.solo 20 20 0 1 3
+mcpFollow mcp.io 20 mcpIoH{0} 0 0 3
+set mcp.custom.mcpNameBg mcpForm{0}==3 + + [0 mcp.custom.sectionBottom mcpWidth] * Scale + [0 0 0 24] [0 0 0 mcpFolderBalance{0}] [0 0 sidebarWidth]
+set mcp.custom.mcpIdxBg mcpForm{0}==3 + + [0 mcp.custom.mcpNameBg mcpWidth] * Scale [0 0 0 20] [0 mcp.custom.mcpNameBg{3} sidebarWidth]
+set mcp.fxlist.font + * Scale [0 18 80 80] Scale{0}==1 [7] Scale{0}==1.5 [10] [16]
+set mcp.sendlist.font + * Scale [0 18 80 80] Scale{0}==1 [7] Scale{0}==1.5 [10] [16]
+set mcpTintRatio 0
+custom mcp.custom.panelShade '' 0 '' 'console_mcp_shade'
+set mcp.custom.panelShade customColorRatio{0}>0 + [0 0 mcp.size{0} 0 0 0 1 1] * Scale [0 0 0 360] [0]
+endMacro
+macro drawMasterMcp Scale
+set master.mcp.custom.sectionPan + [0 0 master.mcp.size{0}] * Scale + [0 0 -32] !masterMcpVals{0} [0 0 0 30] [0 0 0 46]
+set master.mcp.custom.darkBox - + + * Scale [6 0 -38] [0 master.mcp.custom.sectionPan master.mcp.size{0} h] [0 master.mcp.custom.sectionPan{3}] [0 0 0 master.mcp.custom.sectionPan]
+set master.mcp.meter + master.mcp.custom.darkBox * Scale + !masterMcpLabels{0} [0 6 -24 -12] [0 6 -24 -26] !masterMcpVals{0} [0] [0 14 0 -14]
+set master.mcp.volume + + [master.mcp.meter master.mcp.meter 0 master.mcp.meter] [master.mcp.meter{2}] * Scale [0 0 24]
+endMacro
+]=]
 local settings = {
 [=[
 mcp_fx_normal=13160659
@@ -6088,7 +6145,64 @@ local images = {
   ["track_phase_norm.png"]="66x25",
 },
 }
+local graphite_settings=#settings+1
+settings[graphite_settings]=[=[
+mcp_fx_normal=14209997
+mcp_fx_bypassed=7651818
+mcp_fx_offlined=5969407
+mcp_sends_normal=14407634
+mcp_sends_muted=4013528
+mcp_send_midihw=14086505
+mcp_list_scrollbar=16777215
+col_mixerbg=1841688
+lb_font=00000000000000000000000000000000000000000000000000000000496e74657200
+]=]
+local graphite_images=#images+1
+images[graphite_images]={
+  ["200/dropdownBg_h.png"]="58x42",
+  ["200/console_mcp_shade.png"]="46x290",
+  ["200/mcp_env.png"]="122x66",
+  ["200/mcp_env_ol.png"]="134x66",
+  ["200/mcp_fx_norm.png"]="120x40",
+  ["200/mcp_fxlist_empty.png"]="42x122",
+  ["200/mcp_fxlist_norm.png"]="42x122",
+  ["200/mcp_io_s.png"]="122x66",
+  ["200/mcp_io_s_ol.png"]="134x66",
+  ["200/mcp_monitor_off.png"]="120x40",
+  ["200/mcp_phase_norm.png"]="10x10",
+  ["200/mcp_phase_norm_ol.png"]="122x38",
+  ["200/mcp_recinput.png"]="54x58",
+  ["200/mcp_recmode_in.png"]="242x82",
+  ["200/mcp_send_knob_stack.png"]="34x850",
+  ["200/mcp_sendlist_empty.png"]="82x110",
+  ["200/mcp_sendlist_norm.png"]="82x110",
+  ["200/mcp_volbg.png"]="50x42",
+  ["200/mcp_volthumb.png"]="47x104",
+  ["200/mcp_width_knob_small.png"]="86x42",
+  ["200/tcp_pan_knob_small.png"]="42x46",
+  ["200/tcp_pan_knob_stack.png"]="40x1000",
+  ["200/tcp_wid_knob_stack.png"]="40x1000",
+  ["200/tcp_selectionDot.png"]="16x16",
+  ["200/tcp_selectionDot_sel.png"]="16x16",
+  ["200/track_fx_in_empty.png"]="120x40",
+  ["200/track_fxon_v.png"]="10x10",
+  ["200/track_fxon_v_ol.png"]="122x38",
+  ["200/track_mute_off.png"]="120x40",
+  ["200/track_mute_off_ol.png"]="122x46",
+  ["200/track_recarm_off.png"]="10x20",
+  ["200/track_recarm_off_ol.png"]="146x50",
+  ["200/track_solo_off.png"]="120x40",
+  ["200/track_solo_off_ol.png"]="122x46",
+  ["mcp_extmixbg.png"]="8x7",
+}
 return {scripts=scripts, settings=settings, images=images, themes={
+  ["Studio Graphite Console.ReaperThemeZip"]={graphite_script,graphite_settings,graphite_images},
+  ["Studio Graphite Console - Amethyst.ReaperThemeZip"]={graphite_script,graphite_settings,graphite_images},
+  ["Studio Graphite Console - Cobalt.ReaperThemeZip"]={graphite_script,graphite_settings,graphite_images},
+  ["Studio Graphite Console - Ember.ReaperThemeZip"]={graphite_script,graphite_settings,graphite_images},
+  ["Studio Graphite Console - Rose Quartz.ReaperThemeZip"]={graphite_script,graphite_settings,graphite_images},
+  ["Studio Graphite Console - Volt.ReaperThemeZip"]={graphite_script,graphite_settings,graphite_images},
+
   ["80gray v2.2 Classic.ReaperThemeZip"]={1,1,1},
   ["80gray v2.2 D3.ReaperThemeZip"]={2,2,2},
   ["80gray v2.2 Everforest Light.ReaperThemeZip"]={3,3,2},

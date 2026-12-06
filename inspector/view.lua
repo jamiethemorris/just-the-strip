@@ -917,11 +917,28 @@ function M:lower2(s,W,H,c)
   self:rect(0,B+22,w,4,body);self:rect(0,B+23,w,2,{234,234,234})
   self:text(s.master and '' or ('%d'):format(s.IP_TRACKNUMBER),0,B+26,W-2,20,itext,'main',1)
 end
+-- Graphite's opaque background is the track tint over its own neutral grey. Unlike
+-- stock Default 7, selection does not wash the fader body white.
+local function graphite_base(th,base,custom,master)
+  local prefix=master and 'masterMcpBgCol' or 'mcpBgCol'
+  local defaults=master and {43,45,48} or {30,33,36}
+  local ratio=custom and not master and th.param('customColorDepthParam',30)/100 or 0
+  local out={}
+  for i,key in ipairs({'R','G','B'}) do out[i]=base[i]*ratio+th.param(prefix..key,defaults[i])*(1-ratio) end
+  return out
+end
+local function graphite_wash(th,base,custom)
+  local rgb=custom and base or {255,255,255}
+  -- consoleSelectionWash = selectStrength squared / 100; custom tracks use 72%.
+  local strength=custom and 72 or th.param('selectStrength',25)^2/100
+  return {rgb[1],rgb[2],rgb[3],strength*2.55}
+end
 -- REAPER Default 7 strip from the input box down: the theme's "normal width" mixer form (rtconfig
 -- drawMcp, layout A) in strip coordinates, using the Theme Adjuster values in force.
 function M:lower3(s,W,H,c)
   local m,th,bm,T,L=self.model,self.theme,self.bitmaps,c.T,c.L
   local function P(name,fallback) return th.param(name,fallback) end
+  local graphite=th.graphite
   local verbose=P('LayoutA-verboseMcp',0)~=0
   local tb=P('textBrightness',100)/100
   local function grey(v) v=math.min(255,v*tb);return {v,v,v} end
@@ -931,11 +948,13 @@ function M:lower3(s,W,H,c)
   local sel=P('selectStrength',25)/100
   local main={}
   for i=1,3 do main[i]=(c.base[i]*ratio+bg[i]*(1-ratio))*(1-sel)+255*sel end
+  if graphite then main=graphite_base(th,c.base,c.custom,s.master) end
   local bright=(main[1]*299+main[2]*587+main[3]*114)/1000
   local dark={38,38,38}
-  -- The theme compares these two thresholds with the strip height in device pixels, whatever the display scale.
-  local topH=(L*self.scale>P('LayoutA-mcpNormalShowSecIn',300)) and 50 or 0
-  local panH=L*self.scale<P('LayoutA-mcpNormalShowSecPan',200) and 0 or (verbose and 46 or 30)
+  -- Stock uses device-pixel thresholds; Graphite explicitly normalizes height to 200% at every density.
+  local heightPixels=L*(graphite and 2 or self.scale)
+  local topH=(heightPixels>P('LayoutA-mcpNormalShowSecIn',300)) and 50 or 0
+  local panH=heightPixels<P('LayoutA-mcpNormalShowSecPan',200) and 0 or (verbose and 46 or 30)
   local Y1=T+topH;local D=Y1+panH;local B=H-44
   local bw=32                                             -- button column
   self.layout={T=T,S=D,B=B,L=L,meter=true}
@@ -954,9 +973,17 @@ function M:lower3(s,W,H,c)
     return self:hit(id,x,y,w,h,action,menu)
   end
 
+  local tinted=graphite and c.custom and not s.master and P('customColorDepthParam',30)>0
   self:rect(0,T,W,L,main)
-  self:rect(0,D,W-bw,B-D,dark)
-  if P('LayoutA-mcpNormalDarkButtons',1)~=0 then self:rect(W-bw,D,bw,B-D,dark) end
+  if graphite then
+    if tinted then art('console_mcp_shade',0,0,T,W,L) end
+    -- The selected top (including racks) is a colour wash; the lower sections stay dark.
+    if c.selected and not s.master then
+      self:rect(0,T,W,D-T,graphite_wash(th,c.base,c.custom))
+    end
+  end
+  self:rect(0,D,W-bw,B-D,tinted and {14,16,18,54} or dark)
+  if P('LayoutA-mcpNormalDarkButtons',1)~=0 then self:rect(W-bw,D,bw,B-D,tinted and {12,14,16,49} or dark) end
 
   -- Input section
   if topH>0 and not s.master then
@@ -1042,20 +1069,28 @@ function M:lower3(s,W,H,c)
   end) end
 
   -- Name and number
-  local invert=P('selInvertLabels',1)~=0
+  local invert=not graphite and P('selInvertLabels',1)~=0
   local armed=s.I_RECARM~=0
   local namebg=dark
   if invert then namebg={};for i=1,3 do namebg[i]=main[i]+(255-main[i])*100/255 end end
+  if graphite then namebg=tinted and {10,12,14,70} or s.master and c.selected and {43,48,51} or dark end
   self:rect(0,B,W,24,namebg)
   local ntext=invert and (armed and {180,0,10} or {38,38,38}) or armed and {255,80,100}
     or (c.custom and P('colorTrackLabels',1)~=0) and name_color(c.base) or grey(200)
+  if graphite and c.selected and not s.master then ntext={245,247,248} end
+  if graphite and s.master then ntext=grey(220) end
   self:text(s.name,4,B,W-8,24,ntext,'header',1)
   if not s.master then self:hit('name',0,B,W,24).double=function() self:rename(s) end end
   local idx=c.custom and c.base or bg
+  if graphite then
+    if s.master then idx=main
+    elseif c.selected then idx=c.custom and {c.base[1]*.5+122,c.base[2]*.5+124,c.base[3]*.5+126} or {210,214,218} end
+  end
   self:rect(0,B+24,W,20,idx)
-  local ib=(idx[1]*299+idx[2]*587+idx[3]*114)/1000
+  local numberBase=graphite and c.custom and c.base or idx
+  local ib=(numberBase[1]*299+numberBase[2]*587+numberBase[3]*114)/1000
   self:text(s.master and '' or ('%d'):format(s.IP_TRACKNUMBER),0,B+24,W,20,(c.custom and ib>128) and grey(50) or grey(230),'main',1)
-  if P('selDot',1)~=0 then art('tcp_selectionDot_sel',0,W/2-4,B+20,8,8) end
+  if P('selDot',1)~=0 then art(graphite and not c.selected and 'tcp_selectionDot' or 'tcp_selectionDot_sel',0,W/2-4,B+20,8,8) end
   self:rect(0,T,.5,L,{0,0,0,P('mcpDivOpacity',80)})
 end
 -- TK Theme Dark/Light at its default Theme Adjuster values (theme.tk: the edition's colours): the script's sections from the top of the lower strip
@@ -4349,8 +4384,14 @@ function M:strip(s,W,H)
     if selected then self:rect(0,0,ng.rw,H,{255,255,255,self.theme.param('color_SelectionOpacity_param',28)*2.55}) end
   -- Reapertips' selected rack artwork is translucent: the track colour must sit beneath it.
   else self:rect(0,0,W,T+1,fm and (bm and (ix and bm:tone('mcp_fxlist_bg') or bm:tone('mcp_adjust_bg',false,1,100)) or {35,35,35}) or bm and (tips or v2 or bm.full_artwork or md or cx) and under or v3 and {38,38,38} or {61,61,61}) end
-  -- theFRXST keeps its racks inside the strip: below the name bar, inset from the edges.
+  -- Graphite's translucent rack artwork needs the same tinted base and selection wash as its top panel.
+  if v3 and self.theme.graphite then
+    local bg=graphite_base(self.theme,base,custom,s.master)
+    self:rect(0,0,W,T+1,bg)
+    if selected and not s.master then self:rect(0,0,W,T+1,graphite_wash(self.theme,base,custom)) end
+  end
   local Y0,RX,fullW=md and 0 or 1,0,W
+  -- theFRXST keeps its racks inside the strip: below the name bar, inset from the edges.
   if frx then
     Y0,RX=23,5
     -- The strip is the track's colour seen through the theme's translucent background art,
@@ -4614,7 +4655,7 @@ function M:strip(s,W,H)
   if imp then return self:lowerimp(s,W,H,hc) end
   if frx then return self:lowerfx(s,W,H,{T=T,base=base,custom=custom,colors=colors,selected=selected}) end
   if tk then return self:lowertk(s,W,H,{T=T,L=L,base=base,custom=custom,colors=colors,selected=selected}) end
-  if v3 then return self:lower3(s,W,H,{T=T,L=L,base=base,custom=custom,colors=colors}) end
+  if v3 then return self:lower3(s,W,H,{T=T,L=L,base=base,custom=custom,colors=colors,selected=selected}) end
   if md then return self:lowermd(s,W,H,{T=T,base=base,custom=custom,colors=colors,selected=selected}) end
   if ix then return self:lowerix(s,W,H,{T=T,L=L,base=base,custom=custom,colors=colors,selected=selected}) end
   if fm then return self:lowerfm(s,W,H,{T=T,L=L,base=base,custom=custom,colors=colors,selected=selected,under=under}) end

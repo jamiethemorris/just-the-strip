@@ -56,6 +56,26 @@ yellow-guide and tone functions where those matter. Grey PNGs cannot establish
 installed-artwork validity, guide content, colour fidelity, native rendering,
 third-party theme-update compatibility or live REAPER acceptance.
 
+## Studio Graphite Console contract
+
+The added Graphite contract covers the base theme and Amethyst, Cobalt, Ember,
+Rose Quartz and Volt archives, plus synthetic archive-pointing sidecars. Their
+normal track macro is identical after whitespace/comment normalization; the
+master macro differs only in RMS-readout colour/brightness, which the reused
+track-style master does not draw. The settings consumed here are shared. The
+real archives have different accent artwork, so sharing this neutral-grey image
+map is recognition/geometry coverage, not proof of identical appearance.
+
+The short script excerpt fixes normal track/master rectangles, row sizing and
+200%-normalized height thresholds. Tests reject altered input, fader, name,
+list-row and master geometry, including with lowercase `endmacro`; renamed,
+commented and continued/CRLF scripts still resolve. The image map states only the
+art used by these checks. `console_mcp_shade` adds one original flat-grey PNG size
+through the existing generator; no third-party artwork or complete script is
+included. Portable drawing checks cover selected/unselected finish, both display
+densities, widths, heights, pan modes and a real synthetic mute write. They do not
+establish native master parity or live visual acceptance.
+
 ## Explicit installed-resource checks
 
 To run all the Lua assertions with real local inputs instead, set an **absolute

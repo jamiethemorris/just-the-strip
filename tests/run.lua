@@ -2192,6 +2192,109 @@ test('Default 7 derivatives are detected by normal mixer structure', function()
   end
 end)
 
+test('Studio Graphite Console reuses Default 7 only with compatible normal track and master geometry', function()
+  local h=dofile('tests/synthetic.lua').host();local Theme=dofile('inspector/theme.lua')
+  local env={cache=h.cache..'/graphite-recognition',mkdir=h.RecursiveCreateDirectory}
+  local sample
+  for _,edition in ipairs({'',' - Amethyst',' - Cobalt',' - Ember',' - Rose Quartz',' - Volt'}) do
+    for _,ext in ipairs({'.ReaperThemeZip','.ReaperTheme'}) do
+      local t=assert(Theme.resolve(THEME_HOME..'Studio Graphite Console'..edition..ext,env))
+      eq(t.layout,'default7');eq(t.graphite,true);eq(t.borrowed,nil);eq(t.tk,nil)
+      eq(t.row_height,18);eq(t.param('mcpBgColR'),30);eq(t.param('masterMcpBgColG'),45)
+      sample=t
+    end
+  end
+  local d=env.cache..'/renamed';env.mkdir(d)
+  local function resolve(cfg)
+    local f=assert(io.open(d..'/rtconfig.txt','w'));f:write(cfg);f:close()
+    return assert(Theme.resolve(d))
+  end
+  -- Case, comments and continuations are syntax, not identity. No source filename is needed.
+  local cfg=sample.rtconfig:gsub('endMacro','endmacro'):gsub('set mcpFormW','; fixture comment\nset mcpFormW')
+  eq(resolve(cfg).graphite,true)
+  local continued=cfg:gsub('set mcpFormW ', 'set mcpFormW \\\n ')
+  eq(resolve(continued:gsub('\n','\r\n')).graphite,true)
+  local cosmetic=cfg:gsub("mcpBgColR([^\n]-) 30",'mcpBgColR%1 41')
+  eq(resolve(cosmetic).graphite,true)
+  for _,change in ipairs({{'[6 6 -12 20]','[6 6 -12 21]'}, {'[-26 6 25 -36]','[-26 6 26 -36]'},
+    {'[0 0 0 24]','[0 0 0 25]'}, {'[0 18 80 80]','[0 19 80 80]'},
+    {'[0 0 24]','[0 0 25]'}, {'[0 6 -24 -26]','[0 6 -24 -27]'},
+    {'[0 mcp.custom.sectionPan{3}] * -1','[10 mcp.custom.sectionPan{3}] * -1'}}) do
+    local escaped=change[1]:gsub('%p','%%%0');local changed,n=cfg:gsub(escaped,change[2]);assert(n>0)
+    local t=resolve(changed);eq(t.layout,'generic');eq(t.graphite,nil)
+  end
+  eq(resolve("; Studio Graphite Console\nset mcp.size [88 360]").layout,'generic')
+  local stock=assert(Theme.resolve(THEME_HOME..'Default_7.0.ReaperThemeZip',env));eq(stock.graphite,nil)
+end)
+
+test('Studio Graphite Console keeps tinted dark bodies, selected tops and dark labels on the shared strip', function()
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  h.GetOS=function() return 'macOS-arm64' end
+  local selected=true;h.IsTrackSelected=function(t) return t==h.a and selected end
+  local Theme=dofile('inspector/theme.lua')
+  local t=assert(Theme.resolve(THEME_HOME..'Studio Graphite Console.ReaperThemeZip',
+    {cache=h.cache..'/graphite-view',mkdir=h.RecursiveCreateDirectory}))
+  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),t,{output_strip=false})
+  local rects,labels={},{}
+  local rect,text=v.rect,v.text
+  v.rect=function(self,x,y,w,hh,col) rects[#rects+1]={x=x,y=y,w=w,h=hh,col=col};return rect(self,x,y,w,hh,col) end
+  v.text=function(self,str,x,y,w,hh,col,...) labels[str]=col;return text(self,str,x,y,w,hh,col,...) end
+  local function at(w,height,scale)
+    rects,labels={},{};g.w=w*scale;g.h=height*scale;g.ext_retina=scale;v:frame()
+  end
+  local function painted(y,height,wanted)
+    for _,r in ipairs(rects) do
+      if r.x==0 and r.y==y and r.h==height then
+        local ok=true;for i=1,#wanted do if math.abs((r.col[i] or 255)-wanted[i])>.001 then ok=false end end
+        if ok then return true end
+      end
+    end
+    return false
+  end
+  h.GetTrackColor=function(track) return track==h.a and 0x1000001 or 0 end
+  h.ColorFromNative=function() return 60,140,200 end
+  at(122,640,2)
+  local base={60*.3+30*.7,140*.3+33*.7,200*.3+36*.7}
+  assert(painted(v.layout.T,v.layout.L,base),'no white selection wash across the fader body')
+  assert(painted(v.layout.B,24,{10,12,14,70}),'name fill stays translucent and dark')
+  assert(painted(620,20,{152,194,226}),'selected footer mixes half the track colour with its neutral lift')
+  eq(labels.Synth[1],245);eq(labels.Synth[2],247)
+  eq(labels['1'][1],230) -- number contrast follows the raw track colour, not its pale selected footer
+  assert(v.bitmaps.cache.console_mcp_shade,'native shade artwork must be used')
+  selected=false;at(122,640,2)
+  assert(painted(620,20,{60,140,200}),'unselected footer retains the exact track colour')
+  assert(labels.Synth[1]~=245,'held/unselected name is not the selected white')
+  local shadeDraws=0
+  local draw=v.bitmaps.draw
+  v.bitmaps.draw=function(self,name,...)
+    if name=='console_mcp_shade' then shadeDraws=shadeDraws+1 end
+    return draw(self,name,...)
+  end
+  t.live={customColorDepthParam=0};at(122,640,2)
+  eq(shadeDraws,0)
+  assert(painted(v.layout.B,24,{38,38,38}),'zero tint uses opaque neutral name fill')
+  assert(not painted(v.layout.B,24,{10,12,14,70}),'zero tint must not retain translucent name fill')
+  t.live={customColorDepthParam=30};at(122,640,2)
+  assert(shadeDraws>0,'positive tint restores shade')
+  t.live=nil
+  for _,scale in ipairs({1,2}) do for _,w in ipairs({88,122,200}) do for _,height in ipairs({400,470,640}) do
+    for _,mode in ipairs({0,3,5,6}) do
+      h.a.values.I_PANMODE=mode;at(w,height,scale)
+      for _,id in ipairs({'B_MUTE','I_SOLO','FX','D_VOL','meter','name','output','I_RECINPUT'}) do assert(v.hits[id],id) end
+      if mode==5 then assert(v.hits.D_PAN and v.hits.D_WIDTH)
+      elseif mode==6 then assert(v.hits.D_DUALPANL and v.hits.D_DUALPANR)
+      else assert(v.hits.D_PAN);eq(v.hits.D_WIDTH,nil) end
+      for id,hit in pairs(v.hits) do assert(hit.x>=0 and hit.x+hit.w<=w+.01 and hit.y>=0 and hit.y+hit.h<=height+.01,id) end
+    end
+  end end end
+  h.a.values.I_PANMODE=3;at(122,640,2)
+  local hit=assert(v.hits.B_MUTE);g.mouse_x=(hit.x+5)*2;g.mouse_y=(hit.y+5)*2;g.mouse_cap=1;v:frame();g.mouse_cap=0;v:frame()
+  eq(h.writes[#h.writes][2],'B_MUTE')
+  v.options.output_strip=true;at(244,640,2)
+  for _,id in ipairs({'out:D_VOL','out:meter','out:B_MUTE','out:FX'}) do assert(v.hits[id],id) end
+  eq(v.hits['out:I_RECINPUT'],nil);eq(v.hits['out:I_RECARM'],nil)
+end)
+
 test('Default 7 mixer colours follow simple aliases without overriding direct settings', function()
   local h=dofile('tests/synthetic.lua').host();local Theme=dofile('inspector/theme.lua')
   local env={cache=h.cache..'/bg-alias',mkdir=h.RecursiveCreateDirectory};local dir=h.GetResourcePath()..'/ColorThemes/'
