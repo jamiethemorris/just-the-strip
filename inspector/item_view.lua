@@ -3,7 +3,7 @@ local ItemModel = dofile((debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])'
 local M = {}
 M.__index = M
 
-M.MIN_WIDTH = 172 -- spans full width when panel is at least double-strip width
+M.MIN_WIDTH = 172 -- default for callers without a theme-specific strip threshold
 local HEADER_H = 18
 local PAD = 4
 local GAP = 3
@@ -689,11 +689,13 @@ function M:open_time_fmt_menu()
 end
 
 -- Draw the full Item Properties panel at the top of the Inspector window.
--- Returns the vertical height consumed (0 when hidden or window is narrower than MIN_WIDTH).
+-- Returns the vertical height consumed (0 when hidden or narrower than the theme's paired strips).
 function M:draw(W, H)
   self.panel_h = 0
   self.content_h = 0
-  if not self:enabled() or W < M.MIN_WIDTH or not self.view.r.CountSelectedMediaItems then
+  -- Very narrow themes can pair below the width needed by the properties fields.
+  local min_width = math.max(160, self.view.output_min_width and self.view:output_min_width() or M.MIN_WIDTH)
+  if not self:enabled() or W < min_width or not self.view.r.CountSelectedMediaItems then
     self.snapshot = nil
     return 0
   end

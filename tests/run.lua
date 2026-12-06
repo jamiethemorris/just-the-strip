@@ -2590,6 +2590,257 @@ test('ReaTools (Classic, Dark, DarkBlack): the script\'s 80 pt strip on a printe
   local f2=assert(io.open(env.cache..'/changed/rtconfig.txt','w'));f2:write(changed);f2:close()
   eq(assert(Theme.resolve(env.cache..'/changed',env)).layout,'generic')
 end)
+test('ReaTools translucent artwork uses script brightness and stays inside the centred card', function()
+  local fake=dofile('tests/synthetic.lua');local Theme=dofile('inspector/theme.lua')
+  for _,ed in ipairs({'Classic','Dark','DarkBlack'}) do
+    local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
+    local theme=assert(Theme.resolve(THEME_HOME..'ReaTools '..ed..' V2.49.2.ReaperThemeZip',{cache=h.cache..'/rt-backing-'..ed,mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}))
+    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=true})
+    g.w=384;g.h=1570;v:frame()
+    local rects={};local rect=v.rect
+    v.rect=function(self,x,y,w,hh,color) rects[#rects+1]={x=x,y=y,w=w,h=hh,color=color};return rect(self,x,y,w,hh,color) end
+    for _,s in ipairs({v.snapshot,v.out_snapshot}) do
+      rects={};g.blits={}
+      local rg=v:rtrows(s,785,96)
+      v:rtback(s,785,96,rg,{selected=not s.master,colors=theme.colors})
+      eq(rects[1].color[1],theme.colors.col_mixerbg[1],ed..' margins use mixer background')
+      local brightness=theme.param(s.master and 'MasterBG' or 'tcpBgColR',58)
+      eq(rects[2].color[1],brightness,ed..' script brightness, without guessed dimming')
+      for _,b in ipairs(g.blits) do
+        assert(b[8]>=rg.bx*2 and b[8]+b[10]<=(rg.bx+80)*2,ed..' artwork must not grow side rails in wider panels')
+      end
+    end
+  end
+end)
+test('ReaTools nameplates retain normal/selected art, custom track colours and the master face', function()
+  local fake=dofile('tests/synthetic.lua');local Theme=dofile('inspector/theme.lua')
+  for _,ed in ipairs({'Classic','Dark','DarkBlack'}) do
+    local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
+    local theme=assert(Theme.resolve(THEME_HOME..'ReaTools '..ed..' V2.49.2.ReaperThemeZip',{cache=h.cache..'/rt-name-'..ed,mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}))
+    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=true})
+    g.w=344;g.h=1570;v:frame()
+    local rect,text,draw=v.rect,v.text,v.bitmaps.draw
+    local fills,inks,images={},{},{}
+    v.rect=function(self,x,y,w,hh,color) if y==697 and w==73 and hh==15 then fills[#fills+1]=color end;return rect(self,x,y,w,hh,color) end
+    v.text=function(self,label,x,y,w,hh,color,...) if label=='Synth' or label=='MASTER' then inks[label]=color end;return text(self,label,x,y,w,hh,color,...) end
+    v.bitmaps.draw=function(self,name,...) images[name]=true;return draw(self,name,...) end
+    local custom={40,90,210}
+    for _,sel in ipairs({true,false}) do
+      for _,colored in ipairs({true,false}) do
+        fills={};inks={};images={}
+        local s=v.snapshot;local rg=v:rtrows(s,785,80)
+        v:lowerrt(s,80,785,{g=rg,selected=sel,custom=colored,base=custom,colors=theme.colors})
+        local want=colored and custom or nil -- plain tracks keep the normal/selected field printed in the card art
+        eq(#fills,want and 1 or 0)
+        if want then for i=1,3 do eq(fills[1][i],want[i]) end end
+        local ink=sel and theme.colors.col_tcp_textsel or theme.colors.col_tcp_text
+        for i=1,3 do eq(inks.Synth[i],ink[i]) end
+      end
+    end
+    for _,sel in ipairs({true,false}) do
+      images={};inks={}
+      v:lowerrt(v.out_snapshot,80,785,{g=v:rtrows(v.out_snapshot,785,80),selected=sel,colors=theme.colors})
+      local art=sel and 'mcp_main_namebg_sel' or 'mcp_main_namebg'
+      assert(images[art] and v.bitmaps:get(art,true),'master must use its own normal/selected name face')
+      local ink=theme.colors[sel and 'col_tcp_textsel' or 'col_tcp_text']
+      for i=1,3 do eq(inks.MASTER[i],ink[i]) end
+    end
+  end
+end)
+test('ReaTools master selection stays independent and both narrow strips retain real button hits below item properties', function()
+  local fake=dofile('tests/synthetic.lua');local Theme=dofile('inspector/theme.lua')
+  for _,ed in ipairs({'Classic','Dark','DarkBlack'}) do
+    local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
+    local selected,master_selected=true,false
+    h.IsTrackSelected=function(t) return t==h.master and master_selected or t==h.a and selected end
+    local theme=assert(Theme.resolve(THEME_HOME..'ReaTools '..ed..' V2.49.2.ReaperThemeZip',{cache=h.cache..'/rt-states-'..ed,mkdir=h.RecursiveCreateDirectory}))
+    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=true,show_item_props=false})
+    local function at(w,height) g.ext_retina=2;g.w=w*2;g.h=height*2;g.blits={};v:frame() end
+    local function drawn(name)
+      local a=assert(v.bitmaps:get(name,true),name)
+      for _,b in ipairs(g.blits) do if b[1]==a.slot then return true end end
+      return false
+    end
+    for _,sel in ipairs({true,false}) do
+      for _,msel in ipairs({true,false}) do
+        selected,master_selected=sel,msel
+        for _,height in ipairs({340,600,785}) do
+          for _,w in ipairs({160,172,192,240}) do
+            at(w,height)
+            assert(drawn(sel and 'mcp_idxbg_sel' or 'mcp_idxbg'),'track follows actual selection')
+            assert(drawn(msel and 'mcp_main_namebg_sel' or 'mcp_main_namebg'),'master follows its own selection, not its owner')
+            for _,id in ipairs({'B_MUTE','I_SOLO','D_VOL','fx1','out:B_MUTE','out:I_SOLO','out:D_VOL','out:fx1'}) do
+              local a=assert(v.hits[id],id)
+              assert(a.x>=0 and a.x+a.w<=w and a.y>=0 and a.y+a.h<=height,id..' stays inside resized strips')
+            end
+          end
+        end
+      end
+    end
+    -- A real pointer inside each button must write only to its own model target, also with the panel's vertical origin.
+    h.CountSelectedMediaItems=function() return 0 end
+    for _,panel in ipairs({false,true}) do
+      v.options.show_item_props=panel;v.options.hide_item_props_empty=false
+      at(160,520)
+      assert((v.top_h>0)==panel,'item panel origin exercised')
+      for _,case in ipairs({{'B_MUTE',h.a},{'out:B_MUTE',h.master}}) do
+        local hit=assert(v.hits[case[1]]);assert(hit.y>=v.top_h)
+        local before=#h.writes;local old=case[2].values.B_MUTE
+        g.mouse_x=(hit.x+hit.w/2)*2;g.mouse_y=(hit.y+hit.h/2)*2
+        g.mouse_cap=1;v:frame();g.mouse_cap=0;v:frame()
+        eq(#h.writes,before+1);eq(h.writes[#h.writes][1],case[2]);eq(h.writes[#h.writes][2],'B_MUTE')
+        eq(case[2].values.B_MUTE,old==0 and 1 or 0)
+      end
+    end
+  end
+end)
+test('ReaTools fits two native cards at 160 pt and send clicks use that same threshold', function()
+  local fake=dofile('tests/synthetic.lua');local Theme=dofile('inspector/theme.lua')
+  for _,ed in ipairs({'Classic','Dark','DarkBlack'}) do
+    local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
+    local theme=assert(Theme.resolve(THEME_HOME..'ReaTools '..ed..' V2.49.2.ReaperThemeZip',
+      {cache=h.cache..'/rt-pair-'..ed,mkdir=h.RecursiveCreateDirectory}))
+    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{show_item_props=false})
+    local function at(width,scale) g.ext_retina=scale;g.w=width*scale;g.h=700*scale;v:frame() end
+    for _,scale in ipairs({1,2}) do
+      at(159,scale);eq(v.out_snapshot,nil)
+      at(160,scale);eq(assert(v.out_snapshot).track,h.master)
+      for _,id in ipairs({'B_MUTE','D_VOL','out:B_MUTE','out:D_VOL','out:meter'}) do
+        local hit=assert(v.hits[id],id);local left=id:sub(1,4)=='out:' and 80 or 0
+        assert(hit.x>=left and hit.x+hit.w<=left+80,id)
+      end
+      v.hits.send1.action(0);v:frame();eq(v.out_snapshot.track,h.b)
+      v.options.output_strip=false;at(160,scale);eq(v.out_snapshot,nil)
+      v.options.output_strip=true;v.choice[h.a.guid]=nil
+    end
+    h.CountSelectedMediaItems=function() return 0 end
+    v.options.show_item_props=true;v.options.hide_item_props_empty=false
+    at(159,2);eq(v.top_h,0);eq(v.out_snapshot,nil)
+    at(160,2);assert(v.top_h>0);assert(v.out_snapshot)
+  end
+end)
+
+test('ReaTools card sampling keeps pan rows unscaled and compresses only the guide stretch band', function()
+  local fake=dofile('tests/synthetic.lua');local Theme=dofile('inspector/theme.lua')
+  for _,ed in ipairs({'Classic','Dark','DarkBlack'}) do
+    local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
+    local theme=assert(Theme.resolve(THEME_HOME..'ReaTools '..ed..' V2.49.2.ReaperThemeZip',{cache=h.cache..'/rt-guides-'..ed,mkdir=h.RecursiveCreateDirectory}))
+    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{show_item_props=false,output_strip=false})
+    g.w=160;g.h=1570;v:frame()
+    -- Observed guide geometry, not theme pixels: 162 x 1216 content, fixed margins 79/665/77/433.
+    local a=assert(v.bitmaps:get('mcp_idxbg_sel',true))
+    a.x,a.y,a.w,a.h=1,1,162,1216;a.margin={79,665,77,433}
+    g.blits={}
+    v:rtback(v.snapshot,785,80,v:rtrows(v.snapshot,785,80),{selected=true,colors=theme.colors})
+    local bands={}
+    for _,b in ipairs(g.blits) do if b[1]==a.slot and b[8]==0 then bands[#bands+1]=b end end
+    eq(#bands,3)
+    for i,want in ipairs({{1,665,354,665},{666,118,1019,116},{784,433,1135,433}}) do
+      local b=bands[i];eq(b[5],want[1]);eq(b[7],want[2]);eq(b[9],want[3]);eq(b[11],want[4])
+    end
+    local columns={}
+    for _,b in ipairs(g.blits) do if b[1]==a.slot and b[9]==354 then columns[#columns+1]=b end end
+    eq(#columns,3)
+    for i,want in ipairs({{1,79,0,79},{80,6,79,4},{86,77,83,77}}) do
+      local b=columns[i];eq(b[4],want[1]);eq(b[6],want[2]);eq(b[8],want[3]);eq(b[10],want[4])
+    end
+  end
+end)
+test('paRt pairs at 98 pt with native-width controls and keeps properties fields at a usable width', function()
+  local fake=dofile('tests/synthetic.lua');local Theme=dofile('inspector/theme.lua')
+  for _,ed in ipairs({'Dark','Dimmed','Light'}) do
+    local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
+    h.CountSelectedMediaItems=function() return 0 end
+    local theme=assert(Theme.resolve(THEME_HOME..'paRt - '..ed..'.ReaperThemeZip',
+      {cache=h.cache..'/part-native-pair-'..ed,mkdir=h.RecursiveCreateDirectory}))
+    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{hide_item_props_empty=false})
+    local function at(width,height,scale)
+      g.ext_retina=scale;g.w=width*scale;g.h=height*scale;v:frame()
+    end
+    for _,scale in ipairs({1,2}) do
+      at(97,700,scale);eq(v.out_snapshot,nil)
+      for _,height in ipairs({340,520,791}) do
+        for _,mode in ipairs({3,5,6}) do
+          h.a.values.I_PANMODE=mode;at(98,height,scale)
+          eq(assert(v.out_snapshot).track,h.master);eq(v.top_h,0)
+          for _,id in ipairs({'B_MUTE','I_SOLO','FX','D_VOL','meter','name','fx1','out:B_MUTE','out:FX','out:D_VOL','out:meter','out:fx1'}) do
+            local hit=assert(v.hits[id],id);local left=id:sub(1,4)=='out:' and 49 or 0
+            assert(hit.x>=left and hit.x+hit.w<=left+49 and hit.y>=0 and hit.y+hit.h<=height,id)
+          end
+        end
+      end
+      at(98,700,scale);v.hits.send1.action(0);v:frame();eq(v.out_snapshot.track,h.b)
+      v.choice[h.a.guid]=nil;v:frame()
+      for _,case in ipairs({{'B_MUTE',h.a},{'out:B_MUTE',h.master}}) do
+        local hit=assert(v.hits[case[1]]);local before=#h.writes
+        g.mouse_x=(hit.x+hit.w/2)*scale;g.mouse_y=(hit.y+hit.h/2)*scale
+        g.mouse_cap=1;v:frame();g.mouse_cap=0;v:frame()
+        eq(#h.writes,before+1);eq(h.writes[#h.writes][1],case[2])
+      end
+      v.options.output_strip=false;at(98,700,scale);eq(v.out_snapshot,nil)
+      v.options.output_strip=true
+      at(159,700,scale);eq(v.top_h,0)
+      at(160,700,scale);assert(v.top_h>0 and v.out_snapshot)
+    end
+  end
+end)
+
+test('paRt native-width routing labels fit beside an icon-only Freeze without changing either action', function()
+  local fake=dofile('tests/synthetic.lua');local Theme=dofile('inspector/theme.lua')
+  for _,ed in ipairs({'Dark','Dimmed','Light'}) do
+    local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
+    local theme=assert(Theme.resolve(THEME_HOME..'paRt - '..ed..'.ReaperThemeZip',
+      {cache=h.cache..'/part-compact-'..ed,mkdir=h.RecursiveCreateDirectory}))
+    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{})
+    local flakes,drawn={},{};local snowflake=v.snowflake
+    v.snowflake=function(self,X2,Y2,r,c) flakes[#flakes+1]={X2,Y2,r};return snowflake(self,X2,Y2,r,c) end
+    g.drawstr=function(text,flags,right) drawn[#drawn+1]={text=text,x=g.x,y=g.y,right=right,dest=g.dest} end
+    for _,scale in ipairs({1,2}) do
+      -- A scale-aware stand-in for the theme's Tahoma list font; real metrics are also checked in the Pillow previews.
+      g.measurestr=function(text) return #text*6*scale,12*scale end
+      local function at(width,height)
+        flakes,drawn={},{};g.ext_retina=scale;g.w=width*scale;g.h=height*scale;v:frame()
+      end
+      local function press(id,cap)
+        local hit=assert(v.hits[id],id);g.mouse_x=(hit.x+hit.w/2)*scale;g.mouse_y=(hit.y+hit.h/2)*scale
+        g.mouse_cap=cap;v:frame();g.mouse_cap=0;v:frame();g.mouse_x,g.mouse_y=0,0
+      end
+      for _,parent in ipairs({false,true}) do
+        h.a.parent=parent and h.b or nil
+        for _,frozen in ipairs({0,2}) do
+          h.a.values.I_FREEZECOUNT=frozen
+          for _,width in ipairs({49,98}) do
+            for _,height in ipairs({340,791}) do
+              at(width,height)
+              local out,fz=assert(v.hits.output),assert(v.hits.freeze)
+              assert(out.x+out.w<=fz.x and fz.x+fz.w<=49,'routing and Freeze hits stay apart inside the native strip')
+              eq(#flakes,1);eq(v.hits['out:freeze'],nil)
+              local label
+              for _,d in ipairs(drawn) do if d.dest==-1 and d.y>=out.y*scale and d.y<(out.y+out.h)*scale then
+                if d.text==(parent and 'Prnt' or 'Mstr') then label=d end
+                assert(d.text~='Freeze' and d.text~='Frz' and not d.text:find('Frozen',1,true),'tiny Freeze has no text')
+              end end
+              assert(label,'compact routing label is drawn')
+              assert(g.measurestr(label.text)<=label.right-label.x,'compact routing label is not clipped')
+              local fl=flakes[1]
+              assert(fl[1]/2-fl[3]*scale>=fz.x*scale-.5 and fl[1]/2+fl[3]*scale<=(fz.x+fz.w)*scale+.5,'snowflake stays in its own hit')
+              h.commands={};press('freeze',1);eq(#h.commands,1);eq(h.commands[1],frozen==0 and 41223 or 41644)
+              g.menu=0;press('output',2);assert(g.menus[#g.menus]:find(parent and 'Parent send' or 'Master send',1,true),'menu keeps the full name')
+              local before=#h.writes;local main=h.a.values.B_MAINSEND
+              g.menu=1;press('output',2);eq(#h.writes,before+1);eq(h.writes[#h.writes][1],h.a);eq(h.writes[#h.writes][2],'B_MAINSEND');eq(h.a.values.B_MAINSEND,main==0 and 1 or 0)
+              if width==98 then
+                v.hits.send1.action(0);v:frame();eq(v.out_snapshot.track,h.b)
+                v.hits.output.action(0);v:frame();eq(v.out_snapshot.track,parent and h.b or h.master)
+                eq(v.hits['out:freeze'],nil)
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end)
+
 test('paRt (Dark, Dimmed, Light): the script\'s 49 pt strip centred in wider ones, rows dropping from the bottom on short strips, the meter and fader taking what is left, the master as the output strip', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
@@ -3157,6 +3408,32 @@ test('Master / Parent label: its capitals are centred on its face like Freeze\'s
   assert(pairs_checked>=20,'enough Master/Freeze pairs compared: '..pairs_checked);assert(stacked>=20,'enough stacked labels drawn: '..stacked)
 end)
 
+test('Freeze narrowing keeps the snowflake centred and drops only text when the group cannot fit', function()
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),nil,{output_strip=false})
+  local flakes={};local snowflake=v.snowflake
+  v.snowflake=function(self,X2,Y2,r,c) flakes[#flakes+1]={X2,Y2,r};return snowflake(self,X2,Y2,r,c) end
+  for _,scale in ipairs({1,2}) do
+    g.ext_retina=scale;g.w=120*scale;g.h=800*scale;v:frame()
+    g.measurestr=function(text) return #text*5*scale,10*scale end
+    for _,frozen in ipairs({0,1,2}) do
+      local s=v.snapshot;s.freeze=frozen
+      for _,width in ipairs({20,40,80}) do
+        flakes={};g.calls={};v.hits={};v.ox=0
+        local hit=v:freeze_button(s,0,20,width,17)
+        eq(#flakes,1);eq(hit.w,width);assert(hit.action and hit.menu)
+        local label
+        for _,c in ipairs(g.calls) do if c[1]=='drawstr' and c[2]~='F' then label=c[2] end end
+        if width==20 then
+          assert(label==nil or label=='','tiny Freeze draws no abbreviated word')
+          assert(math.abs(flakes[1][1]/2-width*scale/2)<=.5,'icon-only group is centred without a trailing label gap')
+        elseif width==40 then eq(label,'Frz')
+        else eq(label,frozen==0 and 'Freeze' or frozen==1 and 'Frozen' or 'Frozen x2') end
+      end
+    end
+  end
+end)
+
 test('Freeze button: styling, left click (stereo / Smart-freeze / fallback / unfreeze), right-click menu and remembered option', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
@@ -3165,7 +3442,9 @@ test('Freeze button: styling, left click (stereo / Smart-freeze / fallback / unf
   local env={cache=h.cache..'/freezec',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local theme=assert(Theme.resolve(home..'Default_7.0.ReaperThemeZip',env))
   local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
-  local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.calls={};g.mouse_x,g.mouse_y,g.mouse_cap=0,0,0;v:frame() end
+  local flakes=0;local snowflake=v.snowflake
+  v.snowflake=function(self,...) flakes=flakes+1;return snowflake(self,...) end
+  local function at(w,hgt) flakes=0;g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.calls={};g.mouse_x,g.mouse_y,g.mouse_cap=0,0,0;v:frame() end
   local function press(id,cap) local hit=assert(v.hits[id],id);g.mouse_x=(hit.x+hit.w/2)*v.scale;g.mouse_y=(hit.y+hit.h/2)*v.scale;g.mouse_cap=cap;v:frame();g.mouse_cap=0;v:frame() end
   local function drawn(text) for _,c in ipairs(g.calls) do if c[1]=='drawstr' and c[2]==text then return true end end return false end
   local function icy() for _,c in ipairs(g.calls) do if c[1]=='set' and math.abs(c[2]*255-62)<.6 and math.abs(c[3]*255-138)<.6 and math.abs(c[4]*255-196)<.6 then return true end end return false end
@@ -3177,8 +3456,8 @@ test('Freeze button: styling, left click (stereo / Smart-freeze / fallback / unf
   at(188,800);assert(drawn('Freeze'));assert(not icy());assert(not drawn('Frozen'))
   h.a.values.I_FREEZECOUNT=1;at(188,800);assert(drawn('Frozen'));assert(icy())
   h.a.values.I_FREEZECOUNT=2;at(188,800);assert(drawn('Frozen x2') or drawn('Frozen'));assert(icy())
-  h.a.values.I_FREEZECOUNT=1;at(86,340);assert(icy());assert(drawn('Frozen') or drawn('Frz'))
-  h.a.values.I_FREEZECOUNT=0;at(86,340);assert(drawn('Freeze') or drawn('Frz'));assert(not icy())
+  h.a.values.I_FREEZECOUNT=1;at(86,340);assert(icy());assert(drawn('Frozen') or drawn('Frz'));eq(flakes,1)
+  h.a.values.I_FREEZECOUNT=0;at(86,340);assert(drawn('Freeze') or drawn('Frz'));assert(not icy());eq(flakes,1)
   -- Left click: stereo freeze by default, never touching selection, undo or the project directly
   at(120,800);h.commands={};press('freeze',1);eq(h.commands[1],41223);eq(#h.commands,1);eq(h.selected,h.a);eq(#h.writes,0);eq(#h.undos,0)
   -- Frozen: a left click unfreezes
@@ -4665,6 +4944,34 @@ test('Item Properties model: reads/writes all 4 sections, preserves phase sign, 
   -- Stale snapshot refused
   it1.valid = false
   eq(m:set_item_value(s_sec, 'D_POSITION', 12), false)
+end)
+
+test('ReaTools properties sections stay usable at the same 160 pt threshold as paired strips', function()
+  local fake=dofile('tests/synthetic.lua');local Theme=dofile('inspector/theme.lua')
+  for _,edition in ipairs({'Classic','Dark','DarkBlack'}) do
+    local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
+    attach_items(h,{make_item('properties.wav')})
+    local theme=assert(Theme.resolve(THEME_HOME..'ReaTools '..edition..' V2.49.2.ReaperThemeZip',
+      {cache=h.cache..'/rt-properties-'..edition,mkdir=h.RecursiveCreateDirectory}))
+    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme)
+    for _,section in ipairs({'item','take','pitch','source'}) do
+      v.item_panel.open={item=false,take=false,pitch=false,source=false}
+      v.item_panel.open[section]=true
+      for _,scale in ipairs({1,2}) do
+        g.ext_retina=scale;g.w=160*scale;g.h=1000*scale;v:frame()
+        assert(v.top_h>80 and v.out_snapshot,'expanded properties and paired strips stay visible')
+        assert(v.hits['item:hdr:'..section])
+        local fields=0
+        for id,hit in pairs(v.hits) do
+          if id:sub(1,5)=='item:' then
+            assert(hit.x>=0 and hit.x+hit.w<=160 and hit.y>=0 and hit.y+hit.h<=v.top_h,id)
+            fields=fields+1
+          end
+        end
+        assert(fields>4,'expanded section exposes its fields')
+      end
+    end
+  end
 end)
 
 test('Item Properties panel: top full-width layout, hide-when-empty default, disclosure persistence, fade dropdown, and shifted strip hits', function()

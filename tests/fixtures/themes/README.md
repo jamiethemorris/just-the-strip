@@ -76,6 +76,17 @@ included. Portable drawing checks cover selected/unselected finish, both display
 densities, widths, heights, pan modes and a real synthetic mute write. They do not
 establish native master parity or live visual acceptance.
 
+## ReaTools appearance contracts
+
+Classic, Dark and DarkBlack now share the existing neutral-grey ReaTools image
+map, including the normal/selected master-name faces (98 × 20 at 200%). Their
+settings remain separate. These dimensions were checked read-only against the
+installed V2.49.2 archives; the PNG pool still contains only repository-authored
+grey pixels. The tests cover script brightness, bounded side art, custom/plain
+name fields, independent master selection and narrow/short two-strip button hits
+with and without the Item Properties origin. Actual alpha/composited colour is
+checked separately with local preview renders, not the synthetic pixel host.
+
 ## Explicit installed-resource checks
 
 To run all the Lua assertions with real local inputs instead, set an **absolute

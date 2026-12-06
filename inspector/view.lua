@@ -227,25 +227,24 @@ function M:freeze_button(s,x,y,w,h,o)
   local fx=math.max(0,F.x);local fw,fh=(F.x+F.w-fx)/sc,F.h/sc
   local r=math.max(2.6,math.min(3.8,(fh-4)/2))
   local iw=r*2+2.5
-  local label,show_icon=nil,true
+  local label=''
   for _,l in ipairs(labels) do
     if g.measurestr(l)<=(fw-4-iw)*sc then label=l;break end
   end
-  if not label then
-    show_icon=false;label=labels[#labels]
-    for _,l in ipairs(labels) do if g.measurestr(l)<=(fw-3)*sc then label=l;break end end
-  end
   local tcol=frozen and {245,250,255} or colors.mcp_fx_normal or {205,210,215}
   local icol=frozen and {235,248,255} or (luma(tcol)<=128 and {24,98,152} or {124,198,240})
-  -- Snowflake and label as one group in the middle of the face; the label's capitals, not its line, are centred on the face's height.
-  local tw=g.measurestr(label)
-  local gx=fx+(fw*sc-(tw+(show_icon and iw*sc or 0)))/2
-  if show_icon then self:snowflake(2*math.floor(gx+r*sc)+1,2*F.y+F.h,r,icol);gx=gx+iw*sc end
-  local top,ink_end=self:cap_ink()
-  g.setfont(2);g.set(tcol[1]/255,tcol[2]/255,tcol[3]/255,1)
-  g.x,g.y=math.floor(gx+.5),math.floor((2*F.y+F.h-top-ink_end)/2+.5)
-  local _,lh=g.measurestr(label)
-  g.drawstr(label,0,F.x+F.w,g.y+math.ceil(lh)+1);g.a=1 -- (cut at the face's end if even the shortest label is too wide)
+  -- Keep the snowflake at every width. Without text, centre only its diameter (no trailing label gap).
+  local tw=label~='' and g.measurestr(label) or 0
+  local gx=fx+(fw*sc-(tw+(label~='' and iw or r*2)*sc))/2
+  self:snowflake(2*math.floor(gx+r*sc)+1,2*F.y+F.h,r,icol)
+  if label~='' then
+    gx=gx+iw*sc
+    local top,ink_end=self:cap_ink()
+    g.setfont(2);g.set(tcol[1]/255,tcol[2]/255,tcol[3]/255,1)
+    g.x,g.y=math.floor(gx+.5),math.floor((2*F.y+F.h-top-ink_end)/2+.5)
+    local _,lh=g.measurestr(label)
+    g.drawstr(label,0,F.x+F.w,g.y+math.ceil(lh)+1);g.a=1
+  end
   return self:hit('freeze',x,y,w,hh,function() self:freeze_click(s) end,function() self:freeze_menu(s) end)
 end
 -- REAPER offers scripts no in-place text field, so renaming uses its small input dialog.
@@ -329,6 +328,11 @@ function M:control_menu(hit)
   return open(out and self.out or self,s)~=false
 end
 function M:output_enabled() return self.options.output_strip~=false end
+function M:output_min_width()
+  local layout=self.theme and self.theme.layout
+  if layout=='part' then return 98 end
+  return layout=='reatools' and 160 or 2*STRIP
+end
 function M:px(v) return math.floor(v*self.scale+.5) end
 function M:pxx(v) return self:px(v+self.ox) end -- horizontal position inside the current strip
 function M:pxy(v) return self:px(v+(self.oy or 0)) end -- vertical position inside the current strip
@@ -599,9 +603,9 @@ function M:draw(s)
     self:text('Right-click for options',4,62,W-8,20,{120,120,120},'main',1)
     self.ox=0;self.oy=0;self.mx=raw_mx;self.my=raw_my;return
   end
-  -- Two native-width strips need 172 pt; a narrower panel shows only the inspected track.
+  -- PaRT has 49 pt strips and ReaTools 80 pt cards; other layouts retain the usual 86 pt minimum.
   local target,via=nil,nil
-  if self:output_enabled() and W>=2*STRIP then target,via=self:output_target(s) end
+  if self:output_enabled() and W>=self:output_min_width() then target,via=self:output_target(s) end
   local o=target and self.model:output_snapshot(s,target) or nil
   self.out_snapshot=o;self.shown_send=o and via or nil;self.shown_main=o~=nil and via==nil
   local W1=o and math.floor(W/2) or W
@@ -3131,10 +3135,10 @@ end
 -- Art rows are the 200% art's pixels (the track art's guide row is row 0, its interior rows 1-1216); the design strip is 957 pt (master 959).
 local RTFREE={{476,518},{539,566},{589,606},{619,630},{661,670},{701,708},{721,730},{755,770},{783,812},{827,846},{867,882},{907,913},{920,936}} -- track ruler: rows between two labels
 local RTBG={
-  track={art='mcp_idxbg',sel='mcp_idxbg_sel',rows=1216,r1=1,y0=349,dh=957,free=RTFREE,fader={594,235},squeeze={665,785,2},
-    blk={io={8,114},auto={114,186},fx={186,259},armmon={372,426},readout={964,1000},phase={1000,1042},foot={1076,1172}},mid={186,1042}},
+  track={art='mcp_idxbg',sel='mcp_idxbg_sel',rows=1216,r1=1,y0=349,dh=957,free=RTFREE,fader={594,235},squeeze={666,784,2},
+    blk={io={8,114},auto={114,186},fx={186,259},armmon={372,426},readout={964,1000},phase={1000,1042},foot={1076,1172}}},
   master={art='ci/mcp_maincustombg',rows=1217,r1=0,y0=351,dh=959,free={{521,899}},fader={595,235},step=8,
-    blk={io={6,112},auto={112,186},fx={186,248},gap={248,348},readout={966,998},phase={998,1044},foot={1078,1172}},mid={186,1044}},
+    blk={io={6,112},auto={112,186},fx={186,248},gap={248,348},readout={966,998},phase={998,1044},foot={1078,1172}}},
 }
 -- What a strip H pt tall gives up, in stages (fader up to 105 pt, then automation, input and record mode, arm and monitor, FX, the fader down to 90 pt, polarity,
 -- the readout, the routing box): the first stage whose cuts leave the racks' box three rows. A fader cut is one stretch of the ruler that starts and ends
@@ -3193,20 +3197,19 @@ local RTRULER={{12,519,12},{6,577,12},{0,631,12},{-5,671,12},{-10,709,12},{-15,7
 local RTRULER_PRIO={3,1,11,5,8,7,9,2,4,6,10}   -- labels kept first when the shortened ruler is too tight for all of them
 local RTMETER={527,567,607,649,689,731,771,813,855,895,937} -- 0, -6 ... -60 dB
 -- The background: the strip's own colour, the racks' box, the colour bars, the lines, then the printed art row band by row band (a cut leaves the rows
--- on either side of it joined), centred in a wider strip with its edge columns stretched across the margins.
+-- on either side of it joined), centred in a wider strip. Margins are mixer background, not stretched card edges.
 function M:rtback(s,H,W,g,c)
   local bm,th,d,mt=self.bitmaps,self.theme,g.d,s.master
-  local P=th.param;local bx,sc=g.bx,self.scale
-  local base=math.floor(P(mt and 'MasterBG' or 'tcpBgColR',58)*.88+.5)  -- measured: the translucent art's backdrop, a little under the script's brightness
-  local mid=math.floor(base*.5+.5)
-  self:rect(0,0,W,H,{math.floor(base*.8),math.floor(base*.8),math.floor(base*.8)})
+  local P=th.param;local bx=g.bx
+  local base=P(mt and 'MasterBG' or 'tcpBgColR',58) -- the custom colour rectangle behind the translucent art
+  self:rect(0,0,W,H,c.colors.col_mixerbg or {36,36,36})
   self:rect(bx,0,80,H,{base,base,base})
   if mt then local m=P('MasterCol',1);local b=P('MasterBG',58);self:rect(bx,15,80,H-30,{b,m==1 and b or 0,m==1 and b or 0}) end
   -- the racks' box and its side strips (translucent), the line image above the card and the two edge lines
   self:rect(bx+3,18,73,g.top-14,{10,10,10,96});self:rect(bx+1,15,2,g.top-15+1,{15,15,15,51});self:rect(bx+76,15,3,g.top-15+1,{15,15,15,51})
   local a=bm and bm:get(c.selected and not mt and d.sel or d.art,true)
   if a then
-    local k=a.scale/2;local frame=mt and a.w//3 or 160*k       -- source px per art px; the master's art is three frames of 160
+    local k=a.scale/2                                         -- source px per art px; the master's first frame is 160 px wide
     local function px(v) return math.floor(v*k+.5) end
     local ytop=g.top+(mt and 0 or 1)                            -- measured: the track art's first row is its guide row, so row 1 sits 1 pt under the 609 pt group's top
     local seg,place={},{};local r=d.r1
@@ -3214,22 +3217,30 @@ function M:rtback(s,H,W,g,c)
     seg[#seg+1]={r,d.r1+d.rows}
     local y=ytop
     local sq=d.squeeze                                           -- the art rows the script's rectangle squeezes (its stretch rows), and by how many rows
+    local trim=not mt and a.margin[1]+a.margin[3]>0 and math.max(0,a.w-px(160))/a.scale or 0
     local function hof(r0,r1) return (r1-r0-(sq and sq[3]*math.max(0,math.min(r1,sq[2])-math.max(r0,sq[1]))/(sq[2]-sq[1]) or 0))/2 end
     local function put(r0,r1,y0)
       local Y=self:px(y0);local Hd=self:px(y0+hof(r0,r1))-Y;if Hd<=0 then return end
       local sy,sh=a.y+px(r0-d.r1),px(r1-r0)
       local function cols(c0,c1,x0,x1) if x1>x0 then bm:blit(a,a.x+c0,sy,c1-c0,sh,self:pxx(x0),Y,self:pxx(x1)-self:pxx(x0),Hd,Hd~=sh) end end
-      local w=px(160)
-      if bx>0 then cols(px(6),px(7),0,bx);cols(px(6),px(7),bx+80,W) end -- the edge columns' shading, stretched over the margins
-      cols(0,w,bx,bx+80)
+      if trim>0 then
+        -- The 200% track card has 162 content columns for a 160 px rectangle. Preserve both fixed edges, not just the first 160 columns.
+        local left,right=a.margin[1],a.margin[3]
+        local x1,x2=bx+left/a.scale,bx+80-right/a.scale
+        cols(0,left,bx,x1);cols(left,a.w-right,x1,x2);cols(a.w-right,a.w,x2,bx+80)
+      else cols(0,px(160),bx,bx+80) end
     end
     local clip=bm.clip;bm.clip={self:pxx(0),self:pxx(W)}
     for _,sg in ipairs(seg) do
-      -- the darker backdrop under the translucent art of the middle section
-      local m0,m1=math.max(sg[1],d.mid[1]),math.min(sg[2],d.mid[2])
-      if m1>m0 then self:rect(bx,y+hof(sg[1],m0),80,hof(m0,m1),{mid,mid,mid}) end
-      place[#place+1]={sg[1],sg[2],y,hof(sg[1],sg[2])}
-      put(sg[1],sg[2],y);y=y+hof(sg[1],sg[2])
+      -- Keep the fixed guide bands pixel-for-pixel: resizing the whole card blends the pan cutout into a dark seam above its backing.
+      local ends={sg[2]}
+      if sq then for i=1,2 do if sq[i]>sg[1] and sq[i]<sg[2] then ends[#ends+1]=sq[i] end end;table.sort(ends) end
+      local first=sg[1]
+      for _,last in ipairs(ends) do
+        local h=hof(first,last)
+        place[#place+1]={first,last,y,h}
+        put(first,last,y);y=y+h;first=last
+      end
     end
     -- A shortened fader no longer matches the printed scales (the cap's travel is shorter, its labels would sit where it never goes): repaint both from an
     -- empty art row, then blit each label's band at the y the cap (or the meter's lane lines) really has. Labels that do not fit are left out.
@@ -3242,7 +3253,7 @@ function M:rtback(s,H,W,g,c)
       -- of art from row r0 looks as the art at row r1 would.
       local function paste(c0,c1,x0,x1,r0,n,y,h,at)    -- art columns c0..c1, n rows from art row r0, into x0..x1 (pt) from y, h pt tall, as at art row `at`
         local X0,X1=self:pxx(bx+x0),self:pxx(bx+x1);local Y0,Y1=self:px(y),self:px(y+h)
-        local m=clamp(mid+3*(shade(at or arow(y+h/2))-shade(r0)),0,255)
+        local m=clamp(base+3*(shade(at or arow(y+h/2))-shade(r0)),0,255)
         self:rect(bx+x0,y,x1-x0,h,{m,m,m})
         bm:blit(a,a.x+px(c0),sr(r0),px(c1-c0),math.max(1,px(n)),X0,Y0,X1-X0,Y1-Y0,false)
       end
@@ -3251,7 +3262,7 @@ function M:rtback(s,H,W,g,c)
         local yb=ya+1;local sh=shade(arow(ya+.5))
         while yb<g.ft+g.F-.01 and shade(arow(yb+.5))==sh do yb=yb+1 end
         yb=math.min(yb,g.ft+g.F)
-        for _,sp in ipairs({{14,46,7,23},{88,115,44,57.5}}) do paste(sp[1],sp[2],sp[3],sp[4],544,1,ya,yb-ya) end
+        for _,sp in ipairs({{14,46,7,23},{88,115,44-trim,57.5-trim}}) do paste(sp[1],sp[2],sp[3],sp[4],544,1,ya,yb-ya) end
         ya=yb
       end
       local function ruler(db) return g.t1-self.mapping.to_position(db and 10^(db/20) or 0)*(g.t1-g.t0) end
@@ -3270,7 +3281,7 @@ function M:rtback(s,H,W,g,c)
         if db%(step*m)==0 and room(y,2.5) then paste(41,45,20.5,22.5,532,2,y-.5,1) end
       end
       for k,r0 in ipairs(RTMETER) do
-        paste(88,115,44,57.5,r0,12,g.my+(6+6*(k-1))/68*g.mh-3,6) -- the meter's own lane lines are at these ys (+6 dB at the well's top, 68 dB tall)
+        paste(88,115,44-trim,57.5-trim,r0,12,g.my+(6+6*(k-1))/68*g.mh-3,6) -- the meter's own lane lines are at these ys (+6 dB at the well's top, 68 dB tall)
       end
     end
     bm.clip=clip
@@ -3409,9 +3420,12 @@ function M:lowerrt(s,W,H,c)
   if show.phase and not mt then
     button('B_PHASE',s.B_PHASE~=0 and 'mcp_phase_inv' or 'mcp_phase_norm',22,Y(842),31,26,function() m:toggle(s,'B_PHASE') end)
   end
-  local ny=Y(mt and 869 or 869)
+  local ny=Y(869)
+  -- Custom track colours fill the name field even when unselected. Plain tracks retain the field printed in their card art.
+  -- The master has a separate normal/selected face; its selection is independent of the inspected track's.
   local ink=sel and c.colors.col_tcp_textsel or c.colors.col_tcp_text or {204,204,204}
-  if sel and c.custom and not mt then self:rect(4,ny,73,15,c.base) end
+  if mt then image(sel and 'mcp_main_namebg_sel' or 'mcp_main_namebg',3,ny,73,17)
+  elseif c.custom then self:rect(4,ny,73,15,c.base) end
   self:text(mt and 'MASTER' or s.name,6.5,ny+.5,67.5,15,ink,mt and 'bold' or 'header',1) -- the script's label margin [5 1 6 0] is in pixels: 2.5 pt left, 3 pt right
   if not mt then self:hit('name',4,ny,73,15).double=function() self:rename(s) end end
   if not mt and show.foot then
@@ -4354,7 +4368,7 @@ function M:strip(s,W,H)
   local selected=not s.owner and not s.held
   local themed=bm and (tips or v2 or stock6 or v3 or g80 or frx or md or cx or fm or nv or hz or imp or rtl or ptl or rll or ec or bt or bm.full_artwork)
   local srow=self.theme and self.theme.send_row_height or row -- 80gray's send rows are taller than its inserts
-  if themed and not s.master and self.r.IsTrackSelected then selected=self.r.IsTrackSelected(s.track) end
+  if themed and (not s.master or rtl) and self.r.IsTrackSelected then selected=self.r.IsTrackSelected(s.track) end
   -- CSIX writes its own text colours (selected, other) into each edition's mixer script. Its master
   -- strip is laid out differently from the track strip, so it keeps the plain generic treatment.
   local csix=bm and bm.full_artwork and not s.master and self.theme.csix
@@ -4565,7 +4579,7 @@ function M:strip(s,W,H)
         if alt and shift then m:send_slot_mute(s,send,cmd)
         elseif alt then m:send_edit(s,send,'remove')
         elseif shift then m:send_edit(s,send,'mute')
-        elseif send.kind=='send' and not s.owner and self.root:output_enabled() and self.root.width>=2*STRIP then
+        elseif send.kind=='send' and not s.owner and self.root:output_enabled() and self.root.width>=self.root:output_min_width() then
           self.root.choice[s.guid]=send.dest -- show this send's destination in the output strip
         end
       end,function() self:send_menu(s,send) end)
@@ -4593,6 +4607,18 @@ function M:strip(s,W,H)
     local y=sy+sendrows*srow+2;local on=s.B_MAINSEND~=0
     local share=fzmode=='share'
     local OW=share and math.floor(W*.6) or W -- on short strips the Freeze button takes the right ~40% of this line
+    local otext=s.parent and (share and 'Parent' or 'Parent send') or (share and 'Master' or 'Master send')
+    if ptl then
+      self.g.setfont(2)
+      if self.g.measurestr(otext)>(share and OW-5 or W-6)*self.scale then
+        otext=s.parent and 'Prnt' or 'Mstr'
+        if share then
+          -- At paRt's native 49 pt width, give the short routing name the room it needs and keep an icon-only Freeze cell.
+          local labelw=math.max(self.g.measurestr('Mstr'),self.g.measurestr('Prnt'))/self.scale
+          OW=math.min(W-11,math.max(OW,math.ceil(labelw)+5))
+        end
+      end
+    end
     self:rect(0,y-1.5,W,1,{255,255,255,40})
     local oart=on and (d34 and 'mcp_sendlist_norm' or 'mcp_fxlist_norm') or 'mcp_sendlist_mute' -- (Default 3.0/4.0: dressed as a send row, not as the dark insert beside it)
     -- Where this theme's list art sits in a cell, as in the racks above. The Freeze button is one more cell of the same art, placed the
@@ -4614,7 +4640,6 @@ function M:strip(s,W,H)
     local hover=inside({x=0,y=y,w=OH,h=srow},self.mx,self.my)
     self:sprite(oart,hover and 1 or 0,dx,y+dy,OW+dw,srow)
     local c=on and (d34 and col('mcp_sends_normal',{254,207,103}) or col('mcp_fx_normal',{216,216,216})) or col('mcp_sends_muted',{228,94,101})
-    local otext=s.parent and (share and 'Parent' or 'Parent send') or (share and 'Master' or 'Master send')
     local ol=hz and 1.5 or imp and 3 or ptl and 3 or rtl and 16 or 7.5
     local owid=hz and W-3 or imp and W-6 or ptl and W-6 or rtl and W-21 or W-19.5
     if share then ol=math.min(ol,3);owid=OW-ol-2 end
