@@ -2023,8 +2023,8 @@ test('Older Imperial siblings (WT Imperial, Imperial LCS-mod dark): one layout o
      m5=function(k) box(k.D_PAN,18,620,58,12);box(k.D_WIDTH,18,667,58,12) end,
      m6=function(k) box(k.D_DUALPANL,12,637,27,27);box(k.D_DUALPANR,53,637,27,27) end,
      at874=function(k) box(k.I_AUTOMODE,12,183,12,12);box(k.FX,11,211,21,24);box(k.fx1,11,253,72,14);box(k.D_PAN,29,445,36,36);box(k.name,21,511,72,20);box(k.D_VOL,22,592,30,270);box(k.I_SOLO,47,543,35,35) end,
-     master=function(k) box(k['out:meter'],138,21,78,131);box(k['out:IO'],206,579,18,23);box(k['out:I_AUTOMODE'],142,183,12,12);box(k['out:FX'],136,211,21,24)
-       box(k['out:fx1'],132,253,89,14);box(k['out:D_PAN'],158,629,36,36);box(k['out:MONO'],132,725,42,51);box(k['out:I_SOLO'],182,727,35,35);box(k['out:B_MUTE'],200,828,14,14);box(k['out:D_VOL'],143,776,30,306) end},
+     master=function(k) box(k['out:meter'],114,21,78,131);box(k['out:IO'],182,579,18,23);box(k['out:I_AUTOMODE'],118,183,12,12);box(k['out:FX'],112,211,21,24)
+       box(k['out:fx1'],108,253,89,14);box(k['out:D_PAN'],134,629,36,36);box(k['out:MONO'],108,725,42,51);box(k['out:I_SOLO'],158,727,35,35);box(k['out:B_MUTE'],176,828,14,14);box(k['out:D_VOL'],119,776,30,306) end},
     {key='lcs',file='Imperial_LCS-mod-dark_v3',row=12,w=70,
      edits={'set mcp.solo(%s+)%[40 507 24 24','set mcp.solo%1[40 508 24 24','set master.mcp.mono(%s+)%[64 506 42 56','set master.mcp.mono%1[64 507 42 56'},
      native=function(k) -- the base layout (70 pt strip, the unnamed layout REAPER shows as Default), rack following the strip's width
@@ -2035,8 +2035,8 @@ test('Older Imperial siblings (WT Imperial, Imperial LCS-mod dark): one layout o
      m5=function(k) box(k.D_PAN,6,605,58,12);box(k.D_WIDTH,6,640,58,12) end,
      m6=function(k) box(k.D_DUALPANL,6,608,27,27);box(k.D_DUALPANR,37,608,27,27) end,
      at874=function(k) box(k.I_AUTOMODE,15,159,40,12);box(k.FX,2,174,21,24);box(k.fx1,4,215,60,12);box(k.D_PAN,17,383,36,36);box(k.name,0,475,70,20);box(k.D_VOL,20,556,30,306);box(k.I_SOLO,40,507,24,24) end,
-     master=function(k) box(k['out:meter'],138,21,78,131);box(k['out:IO'],206,579,18,23);box(k['out:I_AUTOMODE'],153,183,50,12);box(k['out:FX'],136,211,21,24)
-       box(k['out:fx1'],132,253,89,12);box(k['out:D_PAN'],158,628,36,36);box(k['out:MONO'],182,726,42,50);box(k['out:B_MUTE'],132,728,35,33);box(k['out:D_VOL'],143,776,30,306);eq(k['out:I_SOLO'],nil) end},
+     master=function(k) box(k['out:meter'],90,21,78,131);box(k['out:IO'],158,579,18,23);box(k['out:I_AUTOMODE'],105,183,50,12);box(k['out:FX'],88,211,21,24)
+       box(k['out:fx1'],84,253,89,12);box(k['out:D_PAN'],110,628,36,36);box(k['out:MONO'],134,726,42,50);box(k['out:B_MUTE'],84,728,35,33);box(k['out:D_VOL'],95,776,30,306);eq(k['out:I_SOLO'],nil) end},
   }
   for _,spec in ipairs(specs) do
     for _,ext in ipairs({'.ReaperThemeZip','.ReaperTheme'}) do
@@ -2084,7 +2084,7 @@ test('Older Imperial siblings (WT Imperial, Imperial LCS-mod dark): one layout o
     end
     -- A short strip gives the blocks above the racks up (the fader gives way first); the racks, pan, name, mute and solo stay.
     h.a.values.I_PANMODE=3;at(spec.w,340);local k=v.hits
-    assert(k.I_RECARM==nil and k.I_RECINPUT==nil and k.meter==nil and k.I_AUTOMODE==nil and k.FX==nil and k.IO==nil and k.B_MUTE and k.B_PHASE and k.fx1.action)
+    assert(k.I_RECARM==nil and k.I_RECINPUT==nil and k.meter and k.I_AUTOMODE==nil and k.FX==nil and k.IO==nil and k.B_MUTE and k.B_PHASE and k.fx1.action)
     local vh=k.D_VOL.h;local b0=#h.writes;g.mouse_x,g.mouse_y=0,0;k.fx1.action(8);assert(#h.writes>b0,'a rack row acts on a short strip')
     at(spec.w,600);assert(v.hits.I_RECINPUT and v.hits.FX and v.hits.meter and v.hits.IO and v.hits.D_VOL.h>vh and v.hits.I_RECARM==nil)
     at(spec.w,1094);assert(v.hits.I_RECARM and v.hits.I_RECMODE and v.hits.I_AUTOMODE and v.hits.I_RECMON)
@@ -2095,13 +2095,13 @@ test('Older Imperial siblings (WT Imperial, Imperial LCS-mod dark): one layout o
     v.options.output_strip=true;h.a.values.I_PANMODE=3;at(188,454);k=v.hits
     for _,id in ipairs({'I_RECARM','I_RECMODE','I_RECMON','I_RECINPUT','INFX','B_PHASE','name'}) do eq(k['out:'..id],nil) end
     for _,id in ipairs({'B_MUTE','D_PAN','D_VOL','MONO','fx1'}) do assert(k['out:'..id],id..' missing on the master') end
-    at(236,1094);spec.master(v.hits)
+    at(spec.w+118,1094);spec.master(v.hits)
     h.a.values.I_PANMODE=5;h.master.values.I_PANMODE=5;at(236,1094);k=v.hits;assert(k['out:D_PAN'] and k['out:D_WIDTH'])     -- the Inspector's other pan modes use the track's rectangles beside the master's knob
     for _,w in ipairs({86,96,120}) do for _,hgt in ipairs({340,454,874}) do for _,mode in ipairs({3,5,6}) do
       h.a.values.I_PANMODE=mode;h.master.values.I_PANMODE=mode;at(w*2,hgt);k=v.hits
       local ids={};for id in pairs(k) do if id:sub(1,4)=='out:' then ids[#ids+1]=id end end;table.sort(ids)
       for _,id in ipairs({'out:MONO','out:B_MUTE','out:D_VOL','out:fx1'}) do assert(k[id],id..' missing at '..w..'x'..hgt) end
-      for i,id in ipairs(ids) do local A=k[id];assert(A.x>=w-.01 and A.x+A.w<=w*2+.01 and A.y>=0 and A.y+A.h<=hgt+.01,id..' leaves its strip at '..w..'x'..hgt)
+      for i,id in ipairs(ids) do local A=k[id];assert(A.x>=v.out.ox-.01 and A.x+A.w<=w*2+.01 and A.y>=0 and A.y+A.h<=hgt+.01,id..' leaves its strip at '..w..'x'..hgt)
         for j=i+1,#ids do local B=k[ids[j]];assert(A.x+A.w<=B.x+.01 or B.x+B.w<=A.x+.01 or A.y+A.h<=B.y+.01 or B.y+B.h<=A.y+.01,id..' overlaps '..ids[j]..' at '..w..'x'..hgt..'/'..mode) end end
     end end end
     h.master.values.I_PANMODE=nil;h.a.values.I_PANMODE=3
@@ -5820,6 +5820,119 @@ test('send knob mode: quick-drag lookback and pending presses keep hover separat
     assert(math.abs(R.vol.send-expected)<1e-9,'lookback travel counts once, then each virtualized delta')
     R.mouse(x,press_y-4,65536);eq(g.mouse_cap,0)
     assert(math.abs(R.vol.send-expected)<1e-9);assert(not h.commands);eq(#h.undos,1)
+  end
+end)
+
+test('UI bold caps oversized Imperial V5 section titles without shrinking track numbers or other themes', function()
+  local fake=dofile('tests/synthetic.lua')
+  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  for _,name in ipairs({'WT_Imperial_V5_WIPsnapshot_build','WT_Imperial','Imperial_LCS-mod-dark_v3','Default_7.0'}) do
+    local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
+    local a,b=make_item('one.wav'),make_item('two.wav');b.values.B_MUTE=1;attach_items(h,{a,b})
+    local th=assert(Theme.resolve(THEME_HOME..name..'.ReaperThemeZip',{cache=h.cache..'/ui-bold',mkdir=h.RecursiveCreateDirectory}))
+    local v=View.new(h,g,Model.new(h),th,{output_strip=false,sections={item=true}})
+    local fonts,used,current={},{},nil
+    local setfont,drawstr=g.setfont,g.drawstr
+    g.setfont=function(i,face,size,weight) current=i;if face then fonts[i]={face,size,weight} end;setfont(i,face,size,weight) end
+    g.drawstr=function(text,...) used[text]=current;drawstr(text,...) end
+    g.w,g.h=376,1800;v:frame()
+    eq(used['Item properties'],6);eq(used['–'],6)
+    local bold=th.fonts and th.fonts.bold or {12,true}
+    local size=bold[1]>16 and 13.6 or bold[1]
+    eq(fonts[6][1],bold[3] or th.font);eq(fonts[6][2],math.floor(size*2+.5));eq(fonts[6][3],98)
+    eq(fonts[4][2],math.floor(bold[1]*2+.5))
+    if name=='WT_Imperial_V5_WIPsnapshot_build' then eq(used['1'],4);eq(fonts[4][2],41);eq(fonts[6][2],27) end
+  end
+end)
+
+test('Older Imperial paired strips use native track/master proportions and keep pointer and divider origins aligned', function()
+  local fake=dofile('tests/synthetic.lua')
+  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  for _,spec in ipairs({{'WT_Imperial',94},{'Imperial_LCS-mod-dark_v3',70},{'Default_7.0',86}}) do
+    local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
+    local th=assert(Theme.resolve(THEME_HOME..spec[1]..'.ReaperThemeZip',{cache=h.cache..'/strip-split',mkdir=h.RecursiveCreateDirectory}))
+    local v=View.new(h,g,Model.new(h),th,{show_item_props=false})
+    local strip,rect=v.strip,v.rect;local widths={};local divider
+    v.strip=function(self,s,w,hh) widths[self.prefix]=w;return strip(self,s,w,hh) end
+    v.rect=function(self,x,y,w,hh,c)
+      if w==.5 and c[1]==20 and c[2]==20 and c[3]==20 then divider=x end
+      return rect(self,x,y,w,hh,c)
+    end
+    for _,W in ipairs({172,spec[2]+118,237}) do
+      g.w,g.h=W*2,1800;g.mouse_x=160*2;v:frame()
+      local left=th.layout=='imperial2' and math.floor(W*spec[2]/(spec[2]+118)+.5) or math.floor(W/2)
+      eq(widths[''],left);eq(widths['out:'],W-left);eq(v.out.ox,left);eq(v.out.mx,160-left);eq(divider,left-.5)
+      eq(v:strip_split(W,{master=false}),math.floor(W/2));eq(v:strip_split(W,nil),math.floor(W/2))
+      local hit=assert(v.hits['out:B_MUTE']);assert(hit.x>=left and hit.x+hit.w<=W)
+    end
+    eq(v:output_min_width(),172)
+    local hit=v.hits['out:B_MUTE'];g.mouse_x=(hit.x+hit.w/2)*2;g.mouse_y=(hit.y+hit.h/2)*2
+    g.mouse_cap=1;v:frame();g.mouse_cap=0;v:frame();eq(h.master.values.B_MUTE,1);eq(h.a.values.B_MUTE,0)
+    v.choice[v.snapshot.guid]=h.b;g.w=188*2;v:frame()
+    assert(v.out_snapshot and not v.out_snapshot.master);eq(v.out.ox,94)
+    v.options.output_strip=false;v:frame();eq(widths[''],g.w/2);eq(v.out_snapshot,nil)
+  end
+end)
+
+test('Bitmap top overhang clips proportionally only on a screen strip below Item Properties', function()
+  local g=dofile('tests/synthetic.lua').gfx()
+  local bm=dofile('inspector/bitmaps.lua').new(g,{},2)
+  local art={slot=10}
+  bm.oy_px=148;bm.clip={20,80}
+  bm:blit(art,0,10,100,80,0,-2,100,40)
+  local b=assert(g.blits[1]);eq(b[4],20);eq(b[5],14);eq(b[6],60);eq(b[7],76)
+  eq(b[8],20);eq(b[9],148);eq(b[10],60);eq(b[11],38)
+  bm:blit(art,0,0,100,80,0,-40,100,40);eq(#g.blits,1)
+  bm.oy_px=0;bm:blit(art,0,10,100,80,0,-2,100,40)
+  b=g.blits[2];eq(b[5],10);eq(b[7],80);eq(b[9],-2);eq(b[11],40)
+  bm.oy_px=148;g.dest=5;bm:blit(art,0,10,100,80,0,-2,100,40)
+  b=g.blits[3];eq(b[5],10);eq(b[9],-2);eq(b[11],40)
+  g.dest=-1;bm.clip=nil;bm:blit(art,0,10,10,3,0,-1,20,6)
+  b=g.blits[4];eq(b[5],11);eq(b[7],2);assert(b[5]+b[7]<=13);eq(b[9],148);eq(b[11],5)
+end)
+
+test('Older Imperial compact meters survive expanded Item Properties and stay clear of controls and master branding', function()
+  local fake=dofile('tests/synthetic.lua')
+  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  for _,spec in ipairs({{'WT_Imperial',94},{'Imperial_LCS-mod-dark_v3',70}}) do
+    local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end;attach_items(h,{make_item('meter.wav')})
+    local th=assert(Theme.resolve(THEME_HOME..spec[1]..'.ReaperThemeZip',{cache=h.cache..'/compact-meter',mkdir=h.RecursiveCreateDirectory}))
+    local v=View.new(h,g,Model.new(h),th,{sections={item=true,take=true,pitch=true,source=true}})
+    local compact={}
+    for _,scale in ipairs({1,2}) do for _,W in ipairs({172,spec[2]+118,236}) do
+      for _,H in ipairs({540,650,760,900,1100,1500}) do for _,mode in ipairs({3,5,6}) do
+        h.a.values.I_PANMODE=mode;h.master.values.I_PANMODE=mode
+        g.ext_retina=scale;g.w,g.h=W*scale,H*scale;g.mouse_x,g.mouse_y=10*scale,(H-30)*scale;g.blits={};v:frame()
+        assert(v.top_h>74,'expanded properties must take height')
+        for _,part in ipairs({{v,v.snapshot,''},{v.out,v.out_snapshot,'out:'}}) do
+          local strip,s,prefix=part[1],part[2],part[3]
+          local meter=assert(v.hits[prefix..'meter'],spec[1]..' meter missing at '..W..'x'..H..'/'..prefix)
+          assert(strip.layout.meter);assert(meter.y>=v.top_h and meter.y+meter.h<=H)
+          local rows=strip:oldrows(s,H-v.top_h,prefix=='' and v.out.ox or W-v.out.ox)
+          if not rows.top then
+            compact[prefix]=true
+            local fader=assert(v.hits[prefix..'D_VOL']);assert(meter.x+meter.w<fader.x)
+            eq(meter.y,fader.y+3);eq(meter.h,math.max(24,fader.h-4)-2)
+            for _,hit in ipairs(v.order) do
+              if hit~=meter and hit.id:sub(1,5)~='type:' and hit.id:sub(1,9)~='out:type:' and hit.id:sub(1,5)~='item:' then
+                assert(meter.x+meter.w<=hit.x or hit.x+hit.w<=meter.x or meter.y+meter.h<=hit.y or hit.y+hit.h<=meter.y,
+                  prefix..' compact meter overlaps '..hit.id)
+              end
+            end
+            -- Master logos are repainted only to the right of the fader; any surviving menu art must also stay clear.
+            if s.master then
+              for _,bl in ipairs(g.blits) do if (g.images[bl[1]] or ''):match('mixer_menu%.png$') then
+                assert((meter.x+meter.w)*scale<=bl[8] or bl[8]+bl[10]<=meter.x*scale or
+                  (meter.y+meter.h)*scale<=bl[9] or bl[9]+bl[11]<=meter.y*scale,'compact meter overlaps master menu')
+              end end
+            end
+          end
+        end
+      end end
+    end end
+    assert(compact[''] and compact['out:'],'both strips exercise the compact fallback')
+    local hit=assert(v.hits.meter);v.peak=2;hit.action();eq(v.peak,0)
+    eq(#h.writes,0)
   end
 end)
 

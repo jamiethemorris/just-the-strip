@@ -104,6 +104,12 @@ function M:blit(a,sx,sy,sw,sh,dx,dy,dw,dh,smooth)
   end
   local g=self.g;g.a=self.alpha or 1;g.mode=smooth and 0 or 4 -- (`alpha`: a layout dimming what it draws next, e.g. the knob of an empty send slot)
   local oy=(g.dest==-1 or g.dest==nil) and (self.oy_px or 0) or 0
+  if oy>0 and dy<0 then -- top overhang must not paint into the Item Properties panel
+    local sy_end,k=sy+sh,sh/dh
+    dh=dh+dy
+    if dh<=0 then return end
+    sy=math.min(sy_end-1,sy+math.floor(-dy*k+.5));sh=sy_end-sy;dy=0
+  end
   g.blit(a.slot,1,0,sx,sy,sw,sh,dx,dy+oy,dw,dh)
 end
 -- Knob stacks are vertical strips of square frames, ordered from minimum to maximum.

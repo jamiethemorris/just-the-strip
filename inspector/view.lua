@@ -333,6 +333,14 @@ function M:output_min_width()
   if layout=='part' then return 98 end
   return layout=='reatools' and 160 or 2*STRIP
 end
+function M:strip_split(W,o)
+  if self.theme and self.theme.layout=='imperial2' and o then
+    local wl=self.theme.old.track.size[1][1]
+    local wr=self.theme.old[o.master and 'master' or 'track'].size[1][1]
+    if wl~=wr then return math.max(1,math.min(W-1,math.floor(W*wl/(wl+wr)+.5))) end
+  end
+  return math.floor(W/2)
+end
 function M:px(v) return math.floor(v*self.scale+.5) end
 function M:pxx(v) return self:px(v+self.ox) end -- horizontal position inside the current strip
 function M:pxy(v) return self:px(v+(self.oy or 0)) end -- vertical position inside the current strip
@@ -344,7 +352,7 @@ end
 -- align: 0 left, 1 centred (falls back to left when the text is too wide), 2 right
 function M:text(text,x,y,w,h,c,font,align)
   local g,s=self.g,self.scale;text=tostring(text):gsub('[\r\n\t]',' ')
-  g.setfont(font=='list' and 2 or font=='header' and 3 or font=='bold' and 4 or font=='sends' and 5 or 1)
+  g.setfont(font=='list' and 2 or font=='header' and 3 or font=='bold' and 4 or font=='sends' and 5 or font=='ui_bold' and 6 or 1)
   local flags=4
   if align==2 then flags=6 elseif align==1 and g.measurestr(text)<=w*s then flags=5 end
   g.set(c[1]/255,c[2]/255,c[3]/255,(c[4] or 255)/255);g.x=self:pxx(x);g.y=self:pxy(y)
@@ -608,7 +616,7 @@ function M:draw(s)
   if self:output_enabled() and W>=self:output_min_width() then target,via=self:output_target(s) end
   local o=target and self.model:output_snapshot(s,target) or nil
   self.out_snapshot=o;self.shown_send=o and via or nil;self.shown_main=o~=nil and via==nil
-  local W1=o and math.floor(W/2) or W
+  local W1=o and self:strip_split(W,o) or W
   if self.bitmaps then self.bitmaps.oy_px=self:px(top_h) end
   self.ox=0;self.oy=top_h;self.mx=raw_mx;self.my=raw_my-top_h
   self:strip(s,W1,SH)
@@ -3116,6 +3124,17 @@ function M:lowerold(s,W,H,c)
   local fx0,fy,fw=place('volume',1,true)
   local F=g.F
   self.layout={T=g.ey,S=fy,B=fy+F,L=H-g.ey,meter=g.top}
+  if not g.top then -- retain a stereo meter when the printed top bay no longer fits
+    local mx=math.max(2,fx0-16)
+    local mw=math.min(14,fx0-mx-2)
+    local my,mh=fy+2,math.max(24,F-4)
+    if mw>=8 and mh>=24 then
+      self:rect(mx,my,mw,mh,{42,46,50})
+      self:rect(mx+1,my+1,mw-2,mh-2,{14,16,18})
+      self:meter(s,{x=mx+1,y=my+1,w=mw-2,h=mh-2,font='main',labels=false,readout_color={235,235,235,200},readout_y=0},c.colors)
+      self.layout.meter=true
+    end
+  end
   image('mcp_volbg',fx0,fy,fw,F)
   local tw,th=47,71
   if bm then local w2,h2=bm:size('mcp_volthumb',true);if w2 then tw,th=w2,h2 end end
@@ -5287,8 +5306,10 @@ function M:frame()
   if scale~=self.scale or font~=self.font or self.font_theme~=self.theme then
     self.scale,self.font,self.font_theme=scale,font,self.theme
     local own=self.theme and self.theme.fonts or {}        -- a layout may name its theme's own sizes and weights
-    for i,role in ipairs({'main','list','header','bold','sends'}) do
-      local f=own[role] or {FONTS[role],role=='bold'}
+    local bold=own.bold or {FONTS.bold,true}
+    local ui_bold=bold[1]>16 and {13.6,true,bold[3] or font} or bold
+    for i,role in ipairs({'main','list','header','bold','sends','ui_bold'}) do
+      local f=role=='ui_bold' and ui_bold or own[role] or {FONTS[role],role=='bold'}
       g.setfont(i,f[3] or font,math.floor(f[1]*scale+.5),f[2] and 98 or 0)
     end
   end

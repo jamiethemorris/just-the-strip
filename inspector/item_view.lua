@@ -403,7 +403,7 @@ function M:draw_header(key, title, badge, y, W, pal, enabled)
   local arrow = (enabled and self.open[key]) and '▾' or '▸'
   local text = drew_cell and pal.cell_text or pal.text
   v:text(arrow, 6, y, 12, HEADER_H, text, 'main', 0)
-  v:text(title, 17, y, W - 24, HEADER_H, text, 'bold', 0)
+  v:text(title, 17, y, W - 24, HEADER_H, text, 'ui_bold', 0)
   if badge and badge ~= '' then
     v:text(badge, 17, y, W - 24, HEADER_H, drew_cell and (pal.cell_label or pal.label) or pal.label, 'main', 2)
   end
@@ -464,7 +464,7 @@ function M:draw_checkbox(id, x, y, w, h, label, checked, mixed, pal, on_toggle, 
   v:rect(x, by, bs, bs, bg)
   self:draw_border(x, by, bs, bs, hov and pal.accent or pal.border, true)
   if mixed then
-    v:text('–', x, by - 1, bs, bs + 2, pal.text, 'bold', 1)
+    v:text('–', x, by - 1, bs, bs + 2, pal.text, 'ui_bold', 1)
   elseif checked then
     -- Crisp checkmark
     self:draw_line(x + 2, by + 5, x + 4.5, by + 7.5, { 255, 255, 255 })
