@@ -40,6 +40,7 @@ Right-click empty panel space for Just the Strip's menu:
 - **Escape closes Just the Strip:** off by default so hitting Escape doesn't close the panel by accident.
 - **Edit all selected tracks together:** off by default. When on, and more than one track is selected, changes you make on the inspected strip also apply to the other selected tracks: dragging the fader or pan moves them by the same amount (a fader dragged up from -inf leaves the others where they are), while buttons, menus, double-click resets and typed values set them to the same value. The output strip never does this. Each change is still a single undo step.
 - **Close Just the Strip:** stops the script (you can also close the window or run the action again).
+- **Run on REAPER startup:** start Just the Strip when REAPER opens, without SWS. This edits only its own marked block in `Scripts/__startup.lua`; other startup entries are left alone. The checkmark follows the file, including hand edits. If you already start Just the Strip from an SWS startup action, remove that action: starting it twice closes it again (`set_action_options(1)` stops the running instance).
 
 ### Custom browser compatibility
 

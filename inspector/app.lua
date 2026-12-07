@@ -1,5 +1,6 @@
 local here=debug.getinfo(1,'S').source:sub(2):match('^(.*[/\\])') or './'
 local Theme,Model,View=dofile(here..'theme.lua'),dofile(here..'model.lua'),dofile(here..'view.lua')
+local Startup=dofile(here..'startup.lua')
 local M={};M.__index=M;M.SECTION='JustTheStrip';M.LEGACY_SECTION='ReaperInspector'
 -- Saved choices carried over once from the section used before the rename. Runtime receipts (owner, stop, status...)
 -- and the 'theme' key of 0.3 and earlier are not choices and stay behind.
@@ -7,8 +8,8 @@ M.MIGRATED_KEYS={'theme_choice','dock','width','height','output_strip','show_ite
   'item_sec_item','item_sec_take','item_sec_pitch','item_sec_source','item_time_fmt','smart_freeze','tk_fx_browser','escape_closes'}
 M.MIGRATED_MARKER='migrated_from_reaper_inspector'
 local function clamp(n,a,b) return math.max(a,math.min(b,n)) end
-function M.new(r,g)
-  return setmetatable({r=r,g=g,frames=0,closed=false},M)
+function M.new(r,g,entry)
+  return setmetatable({r=r,g=g,entry=entry or here..'../Just the Strip.lua',frames=0,closed=false},M)
 end
 function M:get(k) return self.r.GetExtState(M.SECTION,k) end
 function M:put(k,v,persist) self.r.SetExtState(M.SECTION,k,tostring(v or ''),persist==true) end
@@ -138,7 +139,11 @@ function M:menu()
     or (model.custom_fx_browser_path or ''):match('([^/\\]+)$')) or ''
   name=name:gsub('[|<>!#%c]','/') -- action names are text, not gfx menu syntax
   local picker='Choose browser action...'..(name~='' and ' ('..name..')' or '')
-  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock Just the Strip|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..(model.custom_fx_browser and '!' or '')..'Use custom FX browser|'..picker..'|'..(model.custom_fx_browser_toggle and '!' or '')..'Use script toggle as running/closed (optional)|'..(keep and '!' or '')..'Show last selected track when none is selected|'..(esc and '!' or '')..'Escape closes Just the Strip|'..(model.gang and '!' or '')..'Edit all selected tracks together|Close Just the Strip||'..(self.view.options.show_notes~=false and '!' or '')..'Show notes|>Notes source|'..(self.view.options.notes_source~='tk' and '!' or '')..'SWS|<'..(self.view.options.notes_source=='tk' and '!' or '')..'TK Notes and Workbench')
+  local startup_path=self.r.GetResourcePath()..'/Scripts/__startup.lua'
+  local startup_content,startup_err=Startup.read(startup_path)
+  local startup,marker_err=Startup.present(startup_content or '')
+  if startup_err or marker_err then self.view:note(startup_err or marker_err) end
+  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock Just the Strip|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..(model.custom_fx_browser and '!' or '')..'Use custom FX browser|'..picker..'|'..(model.custom_fx_browser_toggle and '!' or '')..'Use script toggle as running/closed (optional)|'..(keep and '!' or '')..'Show last selected track when none is selected|'..(esc and '!' or '')..'Escape closes Just the Strip|'..(model.gang and '!' or '')..'Edit all selected tracks together|Close Just the Strip||'..(self.view.options.show_notes~=false and '!' or '')..'Show notes|>Notes source|'..(self.view.options.notes_source~='tk' and '!' or '')..'SWS|<'..(self.view.options.notes_source=='tk' and '!' or '')..'TK Notes and Workbench|'..(startup and '!' or '')..'Run on REAPER startup')
   if choice==1 then
     local nextdock=(d&1)~=0 and (d&(~1)) or (d|1)
     self.g.dock(nextdock);self:put('dock',nextdock,true);self.view:clear_drag()
@@ -162,7 +167,10 @@ function M:menu()
   elseif choice==15 then self:stop()
   elseif choice==16 then self:set_show_notes(self.view.options.show_notes==false)
   elseif choice==17 then self:set_notes_source('sws')
-  elseif choice==18 then self:set_notes_source('tk') end
+  elseif choice==18 then self:set_notes_source('tk')
+  elseif choice==19 then
+    local _,message=Startup.toggle(startup_path,self.entry);self.view:note(message)
+  end
 end
 function M:set_show_notes(on)
   self.view.notes:finish(true)

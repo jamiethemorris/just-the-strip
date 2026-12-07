@@ -11,6 +11,7 @@
 --   inspector/notes_store.lua
 --   inspector/notes_view.lua
 --   inspector/model.lua
+--   inspector/startup.lua
 --   inspector/theme.lua
 --   inspector/unzip.lua
 --   inspector/view.lua
@@ -20,4 +21,4 @@ local source=debug.getinfo(1,'S').source
 assert(source:sub(1,1)=='@','Load Just the Strip from its saved Lua file')
 local directory=source:sub(2):match('^(.*[/\\])') or './'
 local App=dofile(directory..'inspector/app.lua')
-App.new(reaper,gfx):run()
+App.new(reaper,gfx,source:sub(2)):run()

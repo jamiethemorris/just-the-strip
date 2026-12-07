@@ -6581,6 +6581,192 @@ test('Notes editor modified arrows navigate rather than merely collapsing an act
   end
 end)
 
+test('startup block creation and removal preserve existing bytes', function()
+  local Startup=dofile('inspector/startup.lua')
+  local path='/Scripts/Just the Strip.lua'
+  local block=assert(Startup.enable('',path));assert(block:find('-- BEGIN Just the Strip\n',1,true)==1)
+  assert(block:find('pcall(reaper.AddRemoveReaScript, true, 0, '..string.format('%q',path)..', true)',1,true))
+  for _,original in ipairs({'','-- user\n','-- user','-- user\r\n','-- user\n\n','-- user\r',
+      '-- user\r\n\r\n','this is not Lua\n','error("do not execute")',
+      '-- BEGIN Docker Memory\r\ndo\r\nend\r\n-- END Docker Memory'}) do
+    local enabled=assert(Startup.enable(original,path))
+    eq(enabled:sub(1,#original),original)
+    eq(Startup.present(enabled),true)
+    eq(assert(Startup.enable(enabled,'/moved.lua')),enabled)
+    eq(assert(Startup.disable(enabled)),original)
+  end
+end)
+
+test('startup markers reject malformed states without replacing foreign content', function()
+  local S=dofile('inspector/startup.lua')
+  local block=assert(S.enable('','/old.lua'))
+  for _,content in ipairs({'-- BEGIN Just the Strip\n',block..block,
+      '-- END Just the Strip\n', '-- END Just the Strip\n-- BEGIN Just the Strip\n'}) do
+    local _,err=S.present(content);assert(err:find('__startup.lua',1,true))
+    local changed,why=S.enable(content,'/new.lua');eq(changed,nil);eq(why,err)
+    changed,why=S.disable(content);eq(changed,nil);eq(why,err)
+  end
+  eq(S.disable('print("-- BEGIN Just the Strip")\n'),'print("-- BEGIN Just the Strip")\n')
+  local other='-- BEGIN Docker Memory\ndo\nend\n-- END Docker Memory\n'
+  eq(S.disable(block..other),other)
+  local original='-- original\n'
+  eq(S.disable(assert(S.enable(original,'/old.lua'))..other),original..other)
+  eq(S.disable(block:sub(1,-2)), '') -- hand-edited END marker without a final newline
+  eq(S.disable('-- user\n'..block),'-- user\n') -- no blank separator to remove
+  eq(S.disable(block:gsub('\n','\r\n')), '')
+end)
+
+test('startup quoted paths execute with exact host argument counts and guarded registration', function()
+  local S=dofile('inspector/startup.lua')
+  for _,path in ipairs({'/Scripts/Just the Strip.lua','/Scripts/a"b.lua',[[C:\Users\name\Just the Strip.lua]],'/音楽/é.lua'}) do
+    local registered,commands={},{}
+    local r={AddRemoveReaScript=function(...)
+      eq(select('#',...),4);registered[#registered+1]={...};return 123
+    end,Main_OnCommand=function(...)
+      eq(select('#',...),2);commands[#commands+1]={...}
+    end}
+    local block=assert(S.enable('',path))
+    assert(load(block,'startup','t',{reaper=r,pcall=pcall}))()
+    eq(#registered,1);eq(registered[1][1],true);eq(registered[1][2],0)
+    eq(registered[1][3],path);eq(registered[1][4],true)
+    eq(#commands,1);eq(commands[1][1],123);eq(commands[1][2],0)
+    for _,fail in ipairs({function() error('registration failed') end,function() return 0 end,function() return nil end}) do
+      r.AddRemoveReaScript=fail;commands={}
+      assert(load(block,'startup','t',{reaper=r,pcall=pcall}))();eq(#commands,0)
+    end
+  end
+end)
+
+test('startup enable refuses nonabsolute entry paths without changing existing blocks', function()
+  local S=dofile('inspector/startup.lua')
+  for _,path in ipairs({'Just the Strip.lua','./Just the Strip.lua','C:Just the Strip.lua'}) do
+    local changed,err=S.enable('',path);eq(changed,nil);assert(err:find('absolute',1,true))
+  end
+  local block=assert(S.enable('','/Scripts/Just the Strip.lua'))
+  eq(S.enable(block,'relative.lua'),block)
+end)
+
+local function startup_fixture(name,scripts)
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  local dir=h.cache..'/startup-'..name
+  assert(os.execute('rm -rf "'..dir..'" && mkdir -p "'..dir..(scripts==false and '' or '/Scripts')..'"'))
+  h.GetResourcePath=function() return dir end
+  local app=dofile('inspector/app.lua').new(h,g,dir..'/Just the Strip.lua');assert(app:start())
+  return app,h,g,dir..'/Scripts/__startup.lua'
+end
+local function startup_read(path)
+  local f=io.open(path,'rb');if not f then return nil end
+  local data=assert(f:read('a'));assert(f:close());return data
+end
+local function startup_write(path,data)
+  local f=assert(io.open(path,'wb'));assert(f:write(data));assert(f:close())
+end
+
+test('startup menu reads the file every time and writes only on explicit choice', function()
+  local S=dofile('inspector/startup.lua')
+  local app,h,g,path=startup_fixture('menu')
+  eq(startup_read(path),nil);app:frame();eq(startup_read(path),nil)
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|Run on REAPER startup',1,true))
+  eq(startup_read(path),nil)
+  local index,depth=0,0
+  for item in g.menus[#g.menus]:gmatch('[^|]+') do
+    if item:sub(1,1)=='>' then depth=depth+1 else index=index+1 end
+    if item:sub(1,1)=='<' then depth=depth-1 end
+    if item=='Run on REAPER startup' then eq(index,19);eq(depth,0) end
+  end
+  g.menu=19;app:menu()
+  local block=assert(startup_read(path));eq(S.present(block),true)
+  assert(block:find(string.format('%q',h.GetResourcePath()..'/Just the Strip.lua'),1,true))
+  eq(app.view.notice.text,'Just the Strip will start with REAPER')
+  g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Run on REAPER startup',1,true))
+  startup_write(path,assert(S.enable('-- another tool\r\n','/moved/Just the Strip.lua')))
+  app:menu();assert(g.menus[#g.menus]:find('|!Run on REAPER startup',1,true))
+  g.menu=19;app:menu();eq(startup_read(path),'-- another tool\r\n')
+  eq(app.view.notice.text,'Startup entry removed')
+  startup_write(path,block);app:menu();eq(startup_read(path),'') -- leave the file, even if now empty
+  startup_write(path,block);g.menu=0;app:menu();assert(g.menus[#g.menus]:find('|!Run on REAPER startup',1,true))
+  startup_write(path,'');app:menu();assert(g.menus[#g.menus]:find('|Run on REAPER startup',1,true))
+  app:stop();eq(startup_read(path),'')
+end)
+
+test('startup menu refuses malformed files and missing Scripts directory without writes', function()
+  local app,h,g,path=startup_fixture('refused')
+  for _,data in ipairs({'-- BEGIN Just the Strip\n','-- BEGIN Just the Strip\n-- BEGIN Just the Strip\n-- END Just the Strip\n'}) do
+    startup_write(path,data);g.menu=19;app:menu();eq(startup_read(path),data)
+    assert(app.view.notice.text:find('__startup.lua',1,true));assert(app.view.notice.text:find('by hand',1,true))
+  end
+  app:stop()
+  app,h,g,path=startup_fixture('missing',false);g.menu=19;app:menu()
+  eq(startup_read(path),nil);assert(app.view.notice.text:find('Could not',1,true));app:stop()
+end)
+
+test('startup atomic writes preserve the original and clean temporary files on IO failure', function()
+  local app,h,g,path=startup_fixture('io');local original='-- keep these bytes\r\n'
+  local open,rename=io.open,os.rename
+  for _,failure in ipairs({'read','open','write','close','verify'}) do
+    startup_write(path,original);local temp,renamed
+    local ok,err=xpcall(function()
+      io.open=function(p,mode)
+        if failure=='read' and p==path and mode=='rb' then return nil,'denied',13 end
+        if p~=path and p:sub(1,#path)==path and mode=='wb' then
+          temp=p
+          if failure=='open' then return nil,'denied',13 end
+          local f=assert(open(p,mode))
+          if failure=='write' or failure=='close' then
+            return {write=function(_,data)
+              if failure=='write' then f:write('partial');return nil,'disk full' end
+              return f:write(data)
+            end,close=function()
+              local closed=f:close();if failure=='close' then return nil,'flush failed' end;return closed
+            end}
+          end
+          return f
+        end
+        if failure=='verify' and renamed and p==path and mode=='rb' then
+          renamed=false;return nil,'readback failed',13
+        end
+        return open(p,mode)
+      end
+      os.rename=function(from,to)
+        temp=from;if failure=='rename' then return nil,'rename failed' end
+        local result,why=rename(from,to);renamed=result;return result,why
+      end
+      g.menu=19;app:menu()
+    end,debug.traceback)
+    io.open,os.rename=open,rename
+    assert(ok,err);eq(startup_read(path),original)
+    if temp then eq(startup_read(temp),nil) end
+    assert(app.view.notice.text:find('Could not',1,true),failure)
+  end
+  app:stop()
+end)
+
+test('startup write falls back to writing in place where rename cannot replace a file (Windows)', function()
+  local app,h,g,path=startup_fixture('norename');local original='-- keep these bytes\r\n'
+  local open,rename=io.open,os.rename
+  for _,in_place in ipairs({true,false}) do
+    startup_write(path,original);local temp
+    local ok,err=xpcall(function()
+      os.rename=function(from) temp=from;return nil,'file exists' end
+      io.open=function(p,mode)
+        if not in_place and p==path and mode=='wb' then return nil,'denied',13 end
+        return open(p,mode)
+      end
+      g.menu=19;app:menu()
+    end,debug.traceback)
+    io.open,os.rename=open,rename
+    assert(ok,err);assert(temp);eq(startup_read(temp),nil)
+    if in_place then
+      local written=startup_read(path)
+      eq(written:sub(1,#original),original);assert(written:find('-- BEGIN Just the Strip',1,true))
+      assert(app.view.notice.text:find('will start with REAPER',1,true))
+    else
+      eq(startup_read(path),original);assert(app.view.notice.text:find('Could not',1,true))
+    end
+  end
+  app:stop()
+end)
+
 for _, t in ipairs(tests) do
   local ok, err = xpcall(t[2], debug.traceback)
   if ok then passed = passed + 1; print('PASS '..t[1]) else print('FAIL '..t[1]..'\n'..err) end
