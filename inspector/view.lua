@@ -2,6 +2,7 @@ local here=debug.getinfo(1,'S').source:sub(2):match('^(.*[/\\])') or './'
 local Bitmaps=dofile(here..'bitmaps.lua')
 local Model=dofile(here..'model.lua')
 local ItemView=dofile(here..'item_view.lua')
+local NotesView=dofile(here..'notes_view.lua')
 local M={};M.__index=M
 -- Geometry below is the Reapertips wide mixer strip, in logical points, measured against the
 -- native mixer at 200%. It is this theme's layout written out, not a WALTER interpreter.
@@ -65,6 +66,7 @@ function M.new(r,g,model,theme,options)
     ox=0,oy=0,top_h=0,prefix='',choice={}},M)
   v.root=v
   v.item_panel=ItemView.new(v,v.options)
+  v.notes=NotesView.new(v,v.options)
   -- The output strip is the same drawing code with its own scroll/meter state, offset and hit prefix.
   v.out=setmetatable({fx_offset=0,send_offset=0,held={-150,-150},peak=0,last_time=r.time_precise(),ox=0,oy=0,prefix='out:'},{__index=v})
   return v
@@ -352,7 +354,7 @@ end
 -- align: 0 left, 1 centred (falls back to left when the text is too wide), 2 right
 function M:text(text,x,y,w,h,c,font,align)
   local g,s=self.g,self.scale;text=tostring(text):gsub('[\r\n\t]',' ')
-  g.setfont(font=='list' and 2 or font=='header' and 3 or font=='bold' and 4 or font=='sends' and 5 or font=='ui_bold' and 6 or 1)
+  g.setfont(font=='list' and 2 or font=='header' and 3 or font=='bold' and 4 or font=='sends' and 5 or font=='ui_bold' and 6 or font=='notes' and 7 or 1)
   local flags=4
   if align==2 then flags=6 elseif align==1 and g.measurestr(text)<=w*s then flags=5 end
   g.set(c[1]/255,c[2]/255,c[3]/255,(c[4] or 255)/255);g.x=self:pxx(x);g.y=self:pxy(y)
@@ -601,7 +603,12 @@ function M:draw(s)
   local raw_mx,raw_my=self.mx,self.my
   self.ox=0;self.oy=0
   self:rect(0,0,W,H,{38,38,38})
-  local top_h=self.item_panel and self.item_panel:draw(W,H) or 0
+  -- Reserve only bands that are actually visible, before the top panel takes its share.
+  local target,via
+  if s and self:output_enabled() and W>=self:output_min_width() then target,via=self:output_target(s) end
+  local o=target and self.model:output_snapshot(s,target) or nil
+  local notes_h=s and math.max(self.notes:height('left'),o and self.notes:height('right') or 0) or 0
+  local top_h=self.item_panel and self.item_panel:draw(W,math.max(0,H-notes_h)) or 0
   self.top_h=top_h
   local SH=math.max(0,H-top_h)
   if not s then
@@ -611,26 +618,25 @@ function M:draw(s)
     self:text('Right-click for options',4,62,W-8,20,{120,120,120},'main',1)
     self.ox=0;self.oy=0;self.mx=raw_mx;self.my=raw_my;return
   end
-  -- PaRT has 49 pt strips and ReaTools 80 pt cards; other layouts retain the usual 86 pt minimum.
-  local target,via=nil,nil
-  if self:output_enabled() and W>=self:output_min_width() then target,via=self:output_target(s) end
-  local o=target and self.model:output_snapshot(s,target) or nil
   self.out_snapshot=o;self.shown_send=o and via or nil;self.shown_main=o~=nil and via==nil
   local W1=o and self:strip_split(W,o) or W
   if self.bitmaps then self.bitmaps.oy_px=self:px(top_h) end
   self.ox=0;self.oy=top_h;self.mx=raw_mx;self.my=raw_my-top_h
-  self:strip(s,W1,SH)
+  local left_notes=self.notes:height('left')
+  self:strip(s,W1,math.max(0,SH-left_notes))
   if o then
     local out=self.out
     if out.last_guid~=o.guid then out.last_guid=o.guid;out.fx_offset=0;out.send_offset=0;out.held={-150,-150};out.peak=0 end
     out.ox=W1;out.oy=top_h;out.hits=self.hits;out.order=self.order
     out.mx=raw_mx-W1;out.my=raw_my-top_h
-    out:strip(o,W-W1,SH)
+    out:strip(o,W-W1,math.max(0,SH-self.notes:height('right')))
     self.ox=0;self.oy=0
     self:rect(W1-.5,top_h,.5,SH,{20,20,20})
   end
   if self.bitmaps then self.bitmaps.oy_px=0 end
   self.ox=0;self.oy=0;self.mx=raw_mx;self.my=raw_my
+  self.notes:draw('left',0,H-left_notes,W1)
+  if o then self.notes:draw('right',W1,H-self.notes:height('right'),W-W1) end
   -- A value's text is clicked before whatever control it is printed on.
   self.typing=nil
   local under,over={},{}
@@ -5152,6 +5158,7 @@ end
 -- Return keyboard focus to REAPER's main window after Inspector interactions so Spacebar and global shortcuts keep working.
 -- Uses js_ReaScriptAPI or SWS when installed (neither is required), falling back to REAPER's built-in SetCursorContext.
 function M:return_focus()
+  if self.notes and self.notes.edit then return end -- typing retains the gfx keyboard focus
   local r=self.r
   if r.GetMainHwnd then
     if r.JS_Window_SetFocus then r.JS_Window_SetFocus(r.GetMainHwnd());return end
@@ -5171,6 +5178,7 @@ function M:input(s)
   -- Knob mode may survive in the sampled cap/prev_cap; buttons and modifiers use only their own bits.
   local cap=g.mouse_cap or 0;local pressed=(cap&1)~=0 and (self.prev_cap&1)==0
   local released=(cap&1)==0 and (self.prev_cap&1)~=0
+  self.notes:before_input(pressed or ((cap&2)~=0 and (self.prev_cap&2)==0))
   if self.drag and not self.model:valid(self.drag.token) then self:clear_drag() end
   -- (a value's text, a late hit, owns only its double-click: see below)
   local function target(under_text)
@@ -5202,7 +5210,7 @@ function M:input(s)
     -- nothing): which was meant shows in what happens next. The press is kept as the send's; if the pointer goes on
     -- moving it is that send's drag, and if the button is let go without moving, the click on what is under it.
     local rest,pending=self.rest
-    if rest and (rest.x~=now_x or rest.y~=now_y) and (rest.x-now_x)^2+(rest.y-now_y)^2<=PRESS_REACH^2 then
+    if not (hit and hit.notes) and rest and (rest.x~=now_x or rest.y~=now_y) and (rest.x-now_x)^2+(rest.y-now_y)^2<=PRESS_REACH^2 then
       self.mx,self.my=rest.x,rest.y
       local before=target()
       local send=before and before.grab and before.grab.kind=='send'
@@ -5279,7 +5287,9 @@ function M:input(s)
   end
   local wheel=g.mouse_wheel or 0
   if wheel~=0 then
-    if self.item_panel and self.item_panel:handle_wheel(self.mx,self.my,wheel) then
+    if self.notes:wheel(self.mx,self.my,wheel) then
+      -- handled by a Notes band
+    elseif self.item_panel and self.item_panel:handle_wheel(self.mx,self.my,wheel) then
       -- handled by item properties scroll
     else
       for _,v in ipairs({self,self.out_snapshot and self.out or nil}) do -- each strip scrolls its own racks
@@ -5300,7 +5310,7 @@ end
 function M:frame()
   local g=self.g;local density=math.max(1,g.ext_retina or 1)
   local os=self.r.GetOS()
-  local mac=os:match('^OSX') or os:match('^macOS')
+  local mac=os:match('^OSX') or os:match('^macOS');self.mac=mac~=nil
   local scale=mac and density or 1
   local font=self.theme and self.theme.font or FONT
   if scale~=self.scale or font~=self.font or self.font_theme~=self.theme then
@@ -5308,8 +5318,9 @@ function M:frame()
     local own=self.theme and self.theme.fonts or {}        -- a layout may name its theme's own sizes and weights
     local bold=own.bold or {FONTS.bold,true}
     local ui_bold=bold[1]>16 and {13.6,true,bold[3] or font} or bold
-    for i,role in ipairs({'main','list','header','bold','sends','ui_bold'}) do
-      local f=role=='ui_bold' and ui_bold or own[role] or {FONTS[role],role=='bold'}
+    for i,role in ipairs({'main','list','header','bold','sends','ui_bold','notes'}) do
+      local compact={math.min(12,(own.main or {FONTS.main})[1]),false,(own.main or {})[3] or font}
+      local f=role=='notes' and compact or role=='ui_bold' and ui_bold or own[role] or {FONTS[role],role=='bold'}
       g.setfont(i,f[3] or font,math.floor(f[1]*scale+.5),f[2] and 98 or 0)
     end
   end
@@ -5328,7 +5339,7 @@ function M:frame()
     self.held={-150,-150};self.peak=0;self.fx_offset=0;self.send_offset=0
     self.last_guid=s and s.guid;self.last_project=s and s.project
   end
-  self.snapshot=s;g.dest=-1;self:draw(s);self:input(s)
+  self.snapshot=s;self.notes:prepare(s);g.dest=-1;self:draw(s);self:input(s)
   if self.redraw then -- a click or drop that acts on release shows its result in this very frame
     self.redraw=nil;s=self.model:snapshot();self.snapshot=s;self:draw(s)
   end

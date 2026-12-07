@@ -1,3 +1,5 @@
+local here=debug.getinfo(1,'S').source:sub(2):match('^(.*[/\\])') or './'
+local Notes=dofile(here..'notes_store.lua')
 local M = {}; M.__index=M
 function M.new(host) return setmetatable({r=host,epoch=0},M) end
 function M:context()
@@ -158,6 +160,37 @@ function M:read(p,t,guid)
     s.mono=r.GetToggleCommandStateEx~=nil and r.GetToggleCommandStateEx(0,40917)==1
   end
   return s
+end
+-- Notes are captured edits, not selected-track gestures: selection can change, but
+-- the project must still be current and the captured track pointer/GUID must agree.
+function M:notes_valid(target)
+  return target and self.r.EnumProjects(-1,'')==target.project
+    and self:is_track(target.project,target.track) and self.r.GetTrackGUID(target.track)==target.guid
+    and (self.r.GetMasterTrack(target.project)==target.track)==target.master
+end
+function M:read_notes(token,source,index,raw,hint)
+  local target={project=token.project,track=token.track,guid=token.guid,master=token.master==true}
+  return Notes.read(self.r,target,source,index,raw,hint)
+end
+function M:notes_raw(token,source) return Notes.raw(self.r,token,source) end
+function M:commit_notes(note,text)
+  if not note or not self:notes_valid(note.target) then return false,'Notes target changed or vanished; edit discarded' end
+  local ok,payload,why=pcall(Notes.prepare,self.r,note,text)
+  if not ok then return false,'Could not prepare notes: '..tostring(payload) end
+  if why then return false,why end
+  if payload==nil then return true end -- unchanged edits never open Undo
+  if not self:notes_valid(note.target) then return false,'Notes target changed or vanished; edit discarded' end
+  local r,t=self.r,note.target
+  local written,err=self:edit(t,'Edit notes',function()
+    if note.source=='tk' then
+      if t.master then return r.SetProjExtState(t.project,Notes.NAMESPACE,Notes.KEY,payload)>0 end
+      return r.GetSetMediaTrackInfo_String(t.track,'P_EXT:'..Notes.NAMESPACE,payload,true)
+    elseif t.master then r.GetSetProjectNotes(t.project,true,payload)
+    else r.NF_SetSWSTrackNotes(t.track,payload) end
+    return true
+  end)
+  if not written then return false,'Could not save notes: '..tostring(err or 'setter refused') end
+  return true
 end
 local MAX_GAIN=10^(12/20)
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end

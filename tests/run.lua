@@ -3,6 +3,17 @@ local tests, passed = {}, 0
 local function test(name, f) tests[#tests + 1] = {name, f} end
 local function eq(a,b) assert(a == b, tostring(a)..' ~= '..tostring(b)) end
 local root = './'
+-- Existing fixed-coordinate contracts describe the original strip with Notes hidden.
+-- Keep every old assertion intact; Notes-enabled geometry and interactions have their own tests below.
+local function strip_view()
+  local View=dofile("inspector/view.lua")
+  local new=View.new
+  View.new=function(r,g,model,theme,options)
+    options=options or {};if options.show_notes==nil then options.show_notes=false end
+    return new(r,g,model,theme,options)
+  end
+  return View
+end
 -- Fixed repository-owned contracts by default; JTS_TEST_RESOURCE_PATH opts into
 -- the installed-artwork audit. Both modes run every geometry/mutation assertion.
 local THEME_HOME = dofile('tests/synthetic.lua').resource_path()..'/ColorThemes/'
@@ -106,7 +117,7 @@ test('gfx frame uses theme bitmaps and click/drag dispatch keeps selection owner
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   local Model=dofile('inspector/model.lua');local m=Model.new(h)
   local Theme=dofile('inspector/theme.lua');local th=assert(Theme.resolve(REAPERTIPS))
-  local v=dofile('inspector/view.lua').new(h,g,m,th)
+  local v=strip_view().new(h,g,m,th)
   v:frame();eq(v.scale,2);eq(#h.writes,0);assert(#g.blits>10);assert(v.bitmaps.count>6)
   assert(v.bitmaps.cache.mcp_idxbg_sel and v.bitmaps.cache.mcp_fxlist_empty,'footer and empty slots use the theme art')
   local function at(id,cap,dy)
@@ -249,7 +260,7 @@ end)
 test('uncoloured track uses the theme grey panel, coloured track its own colour', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   local Theme=dofile('inspector/theme.lua')
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)))
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)))
   local function has(r,gr,b)
     for _,c in ipairs(g.calls) do
       if c[1]=='set' and math.abs(c[2]*255-r)<.6 and math.abs(c[3]*255-gr)<.6 and math.abs(c[4]*255-b)<.6 then return true end
@@ -263,7 +274,7 @@ end)
 test('slot clicks and menus act only on the verified FX; empty slots open the chain', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   local Theme=dofile('inspector/theme.lua')
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)))
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)))
   v:frame()
   local function press(id,cap)
     local hit=assert(v.hits[id],id);g.mouse_x=(hit.x+hit.w/2)*v.scale;g.mouse_y=(hit.y+hit.h/2)*v.scale
@@ -314,7 +325,7 @@ end)
 test('send, routing, automation and input controls stay scoped to the inspected track', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   local Theme=dofile('inspector/theme.lua');local Model=dofile('inspector/model.lua');local m=Model.new(h)
-  local v=dofile('inspector/view.lua').new(h,g,m,assert(Theme.resolve(REAPERTIPS)))
+  local v=strip_view().new(h,g,m,assert(Theme.resolve(REAPERTIPS)))
   v:frame();local s=v.snapshot;local send=s.sends[1]
   eq(send.kind,'send');eq(send.name,'Reverb')
   assert(m:send_edit(s,send,'mute'));eq(h.send.mute,1)
@@ -339,7 +350,7 @@ test('a full rack shows a scrollbar and scrolls one row past the end to an empty
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)))
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)))
   g.ext_retina=2;g.w=244;g.h=1400;v:frame()
   local rows=v.fx_box.rows;assert(rows>=3)
   eq(v.fx_bar,nil);eq(v.send_bar,nil)                         -- one FX, one send: nothing to scroll
@@ -362,7 +373,7 @@ test('output strip: master by default, clicked send destination, parent folder, 
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua');local Model=dofile('inspector/model.lua');local m=Model.new(h)
   local set_calls={}
-  local v=dofile('inspector/view.lua').new(h,g,m,assert(Theme.resolve(REAPERTIPS)),{set_output=function(on) set_calls[#set_calls+1]=on end})
+  local v=strip_view().new(h,g,m,assert(Theme.resolve(REAPERTIPS)),{set_output=function(on) set_calls[#set_calls+1]=on end})
   local function size(w) g.ext_retina=2;g.w=w*2;g.h=1400;v:frame() end
   local function press(id,cap)
     local hit=assert(v.hits[id],id);g.mouse_x=(hit.x+hit.w/2)*v.scale;g.mouse_y=(hit.y+hit.h/2)*v.scale
@@ -493,7 +504,7 @@ test('double-clicking a track name renames that strip; the master has no rename'
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)))
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)))
   g.ext_retina=2;g.w=360;g.h=1400;v:frame()
   local asked,reply=0,nil
   h.GetUserInputs=function(_,_,_,current) asked=asked+1;eq(current,h.a.name);return reply~=nil,reply end
@@ -651,7 +662,7 @@ test('generic strip borrows only compatible mute and solo art and preserves clic
       (g.x==0 or g.y==0 or g.x==121 or g.y==41) then return 1,0,1 end
     return getpixel()
   end
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme)
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme)
   g.ext_retina=2;g.w=244;g.h=1400;v:frame()
   local drawn={}
   for _,b in ipairs(g.blits) do
@@ -703,7 +714,7 @@ test('Reapertips v1.95 gets its own strip: every control from its own artwork at
   eq(assert(Theme.resolve(REAPERTIPS)).layout,'reapertips')                      -- v1.90 keeps the first layout
   local light=assert(Theme.resolve(home..'Reapertips Theme \226\128\147 Light.ReaperThemeZip',env))
   eq(light.version,3);eq(light.param('mcp_dim_sel_strength'),0)
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(hgt) g.ext_retina=2;g.w=172;g.h=hgt*2;v:frame() end
   at(500);eq(#v.bitmaps.missing,0)                                                -- short strip: input box only
   local arm,mute,solo,fx=v.hits.I_RECARM,v.hits.B_MUTE,v.hits.I_SOLO,v.hits.FX
@@ -729,7 +740,7 @@ test('6-style keeps v1.90 geometry and adapts Default 6 to its native art and se
   local theme=assert(Theme.resolve(home..'Default_6.0.ReaperThemeZip',env))
   local custom=assert(Theme.resolve(REAPERTIPS))
   eq(theme.layout,custom.layout);eq(theme.row_height,16)
-  local View,Model=dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  local View,Model=strip_view(),dofile('inspector/model.lua')
   local v=View.new(h,g,Model.new(h),theme,{output_strip=false})
   for _,density in ipairs({1,1.5,2}) do
     g.ext_retina=density;g.w=188;g.h=2186;v:frame()
@@ -752,7 +763,7 @@ end)
 
 test('6-style recognises compatible geometry without relying on a theme name', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
-  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  local Theme,View,Model=dofile('inspector/theme.lua'),strip_view(),dofile('inspector/model.lua')
   local home=THEME_HOME
   local dir=h.cache..'/6-style-variant'
   local env={cache=dir,mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
@@ -799,7 +810,7 @@ test('PhaseLab colour bar stays behind the controls; pan marker and record-arm s
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   local chosen,tall=true,true
   h.IsTrackSelected=function(track) return chosen and track==h.a end
-  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  local Theme,View,Model=dofile('inspector/theme.lua'),strip_view(),dofile('inspector/model.lua')
   local home=THEME_HOME
   local env={cache=h.cache..'/phasefooter',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   -- The synthetic gfx does not decode PNGs: model the measured guide lines of the 200% art.
@@ -866,7 +877,7 @@ end)
 test('6-style uses the guided mixer background behind pan without covering the footer', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.IsTrackSelected=function(track) return track==h.a end
-  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  local Theme,View,Model=dofile('inspector/theme.lua'),strip_view(),dofile('inspector/model.lua')
   local home=THEME_HOME
   local env={cache=h.cache..'/panbg',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local function render(theme,margin)
@@ -902,7 +913,7 @@ end)
 
 test('Default 6 and 7 families paint theme rack backing before slots and fall back if absent', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
-  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  local Theme,View,Model=dofile('inspector/theme.lua'),strip_view(),dofile('inspector/model.lua')
   local home=THEME_HOME
   local env={cache=h.cache..'/rackbg',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   g.w=376;g.h=1500
@@ -937,7 +948,7 @@ end)
 
 test('Reapertips racks composite selected artwork over track colour before drawing slots', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
-  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  local Theme,View,Model=dofile('inspector/theme.lua'),strip_view(),dofile('inspector/model.lua')
   local selected=true
   h.IsTrackSelected=function(t) return t==h.a and selected end
   h.GetTrackColor=function(t) return t==h.a and 0x1000001 or 0 end
@@ -975,7 +986,7 @@ end)
 
 test('rack backing with touching vertical guides stretches a middle row, not the black foot', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
-  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  local Theme,View,Model=dofile('inspector/theme.lua'),strip_view(),dofile('inspector/model.lua')
   local home=THEME_HOME
   local env={cache=h.cache..'/reark',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local theme=assert(Theme.resolve(home..'reARK_6.73.ReaperThemeZip',env))
@@ -1007,7 +1018,7 @@ test('Default 7 gets its own strip, built from base art plus overlays, following
   local env={cache=h.cache..'/d7',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local theme=assert(Theme.resolve(home..'Default_7.0.ReaperThemeZip',env))
   eq(theme.layout,'default7');eq(theme.row_height,18);eq(theme.param('LayoutA-verboseMcp'),0);eq(theme.param('mcpBgColR'),129)
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(hgt) g.ext_retina=2;g.w=184;g.h=hgt*2;v:frame() end
   at(640);eq(#v.bitmaps.missing,0)
   local loaded={};for _,p in pairs(g.images) do loaded[p:match('([^/]+)%.png$'):gsub('^200_','')]=true end
@@ -1042,7 +1053,7 @@ test('80gray: every supported edition gets the theme\'s own rows, sizes and colo
   eq(theme.gray80.bg[1],45);eq(theme.gray80.bg_sel[1],57);eq(theme.gray80.bar_sel[1],211);eq(theme.gray80.bar[1],38)
   eq(theme.param('p_mcp_indicator_width'),3);eq(theme.param('p_mcp_diagram_height'),16)
   local light=assert(Theme.resolve(home..'80gray v2.2 Everforest Light.ReaperThemeZip',env));eq(light.gray80.bg[1],255);eq(light.gray80.label[1],92)
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
   -- The theme's default 63 pt strip: every control where its script puts it.
   at(63,700);eq(#v.bitmaps.missing,0)
@@ -1101,7 +1112,7 @@ test('theFRXST: name on top, racks inside the strip, bottom-anchored panel; the 
   local env={cache=h.cache..'/frxst',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local theme=assert(Theme.resolve(home..'theFRXST 3.three.ReaperThemeZip',env))
   eq(theme.layout,'frxst');eq(theme.row_height,23);eq(theme.send_row_height,27)
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;v:frame() end
   -- The theme's own 124 pt strip: each control at the script's rectangle, 1 pt lower as the mixer shows it.
   at(124,800);eq(#v.bitmaps.missing,0)
@@ -1159,7 +1170,7 @@ test('Mydaw: top rows hang from the panel top, the button column and name from t
   local env={cache=h.cache..'/mydaw',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local theme=assert(Theme.resolve(home..'Mydaw.ReaperThemeZip',env))
   eq(theme.layout,'mydaw');eq(theme.row_height,15);eq(theme.send_row_height,18)
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;v:frame() end
   -- The theme's default 80 pt strip with its full 380 pt panel.
   at(80,800);eq(#v.bitmaps.missing,0)
@@ -1217,7 +1228,7 @@ test('CSIX AE-Narrow / SX: one layout for all six editions, bottom-up from the p
   end
   eq(Theme.resolve(home..'CSIX-BASIC.ReaperThemeZip',env).layout,'generic')       -- a different script: not this layout
   local theme=assert(Theme.resolve(home..'CSIX-AE-Narrow-dark.ReaperThemeZip',env))
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;v:frame() end
   local function box(hit,x,y,w,hh) assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);eq(hit.y,y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);eq(hit.h,hh) end
   -- The 84 pt strip of the native screenshot, 313 pt panel (measured: the panel's rows are 2 px per point).
@@ -1307,7 +1318,7 @@ test('Flat Madness: the macro\'s rows from the panel top and bottom, three strip
     eq(t.bright,name:find('Bright')~=nil);eq(t.param('saturncmcp',0),t.bright and 120 or 80);eq(t.row_height,16)
   end
   local theme=assert(Theme.resolve(home..'Flat Madness CI 5.1.0 Dark.ReaperThemeZip',env))
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;v:frame() end
   local function box(hit,x,y,w,hh) assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);eq(hit.y,y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);eq(hit.h,hh) end
   local function blit(pattern) -- the pieces of one image: first blit's slot, extent in device pixels
@@ -1387,7 +1398,7 @@ test('iconEX: the macro\'s rows from the panel top and bottom, the track colour 
   end
   eq(assert(Theme.resolve(home..'iconEX Dark.ReaperTheme',env)).layout,'iconex')
   local theme=assert(Theme.resolve(home..'iconEX Dark.ReaperThemeZip',env))
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
   local function box(hit,x,y,w,hh) assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);eq(hit.y,y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);eq(hit.h,hh) end
   local function blit(pattern) -- the pieces of one image: extent in device pixels, last piece
@@ -1463,7 +1474,7 @@ test('iconEX: the macro\'s rows from the panel top and bottom, the track colour 
   -- Hybrid and Light draw from their own art with the same rows.
   for _,name in ipairs({'Hybrid','Light'}) do
     local t2=assert(Theme.resolve(home..'iconEX '..name..'.ReaperThemeZip',env))
-    local v2=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),t2,{output_strip=false})
+    local v2=strip_view().new(h,g,dofile('inspector/model.lua').new(h),t2,{output_strip=false})
     g.ext_retina=2;g.w=160;g.h=1040;g.blits={};v2:frame();eq(#v2.bitmaps.missing,0);box(v2.hits.D_VOL,29,T+168,19,86)
   end
   -- Recognised by its script: one changed rectangle falls back to the generic strip.
@@ -1486,7 +1497,7 @@ test('nvk_THEME: the script\'s top-down rows over a fader that takes what is lef
     eq(assert(Theme.resolve(home..'nvk_THEME_'..name..'.ReaperTheme',env)).layout,'nvk')
   end
   local theme=assert(Theme.resolve(home..'nvk_THEME_Dark.ReaperThemeZip',env))
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
   local function box(hit,x,y,w,hh) assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);assert(math.abs(hit.y-y)<.01,hit.id..' y '..hit.y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);assert(math.abs(hit.h-hh)<.01,hit.id..' h '..hit.h) end
   -- The native screenshot's strip: 86 pt wide, 525 pt tall, stereo pan. Every box is the script's rectangle at 200% (a 3 pt padding):
@@ -1566,7 +1577,7 @@ test('nvk_THEME: the script\'s top-down rows over a fader that takes what is lef
   eq(#h.writes,before+1);eq(h.writes[#h.writes][2],'I_SOLO')
   -- Light draws the same rows from the same script.
   local t2=assert(Theme.resolve(home..'nvk_THEME_Light.ReaperThemeZip',env))
-  local v2=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),t2,{output_strip=false})
+  local v2=strip_view().new(h,g,dofile('inspector/model.lua').new(h),t2,{output_strip=false})
   g.ext_retina=2;g.w=172;g.h=1050;g.blits={};v2:frame();eq(#v2.bitmaps.missing,0);box(v2.hits.D_VOL,3,231,24,185)
   -- Recognised by its script: one changed rectangle falls back to the generic strip.
   local changed,n=theme.rtconfig:gsub('set mcpLargeButtonWidth%s+%+ %* scale 48','set mcpLargeButtonWidth + * scale 49')
@@ -1595,7 +1606,7 @@ test('TK Theme (Dark and Light): its default strip in rounded windows from one s
   eq(assert(Theme.resolve(home..'TK Theme Light.ReaperThemeZip',env)).tk.name_mix[1],.45);eq(assert(Theme.resolve(home..'TK Theme Dark.ReaperThemeZip',env)).tk.name_mix,nil)
   local stock=assert(Theme.resolve(home..'Default_7.0.ReaperThemeZip',env));eq(stock.layout,'default7');eq(stock.tk,nil)
   local theme=assert(Theme.resolve(home..'TK Theme Dark.ReaperThemeZip',env))
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
   local function box(hit,x,y,w,hh) assert(hit,'missing');assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);assert(math.abs(hit.y-y)<.01,hit.id..' y '..hit.y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);assert(math.abs(hit.h-hh)<.01,hit.id..' h '..hit.h) end
   -- The native strip: 100 pt wide, its lower 322 pt (input 54, pan 38, fader box 178, name 28, number 4 + 20) under the racks. The script's
@@ -1700,7 +1711,7 @@ test('TK Theme (Dark and Light): its default strip in rounded windows from one s
   v.options.output_strip=false
   -- Light draws the same rows from the same script.
   local t2=assert(Theme.resolve(home..'TK Theme Light.ReaperThemeZip',env))
-  local v2=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),t2,{output_strip=false})
+  local v2=strip_view().new(h,g,dofile('inspector/model.lua').new(h),t2,{output_strip=false})
   g.ext_retina=2;g.w=200;g.h=1200;g.blits={};v2:frame();eq(#v2.bitmaps.missing,0);box(v2.hits.D_VOL,42,380,25,136);box(v2.hits.IO,70,468,20,20)
   -- Recognised by its script: one changed rectangle leaves it on the Default 7 strip, as before.
   local changed,n=theme.rtconfig:gsub('%* Scale %[8 30 40 20%]','* Scale [8 30 41 20]')
@@ -1750,7 +1761,7 @@ test('TK Theme Bit: its name block on top, the racks in its devices area, its bo
   local stock=dofile('inspector/theme.lua').resolve(home..'TK Theme Bit.ReaperThemeZip',{cache=env.cache,mkdir=env.mkdir,stock=home..'Default_7.0'})
   eq(stock.layout,'bit');eq(stock.borrowed,nil) -- (no longer borrows the stock Default 7)
   local theme=assert(Theme.resolve(home..'TK Theme Bit.ReaperThemeZip',env))
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
   local function box(hit,x,y,w,hh) assert(hit,'missing');assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);assert(math.abs(hit.y-y)<.01,hit.id..' y '..hit.y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);assert(math.abs(hit.h-hh)<.01,hit.id..' h '..hit.h) end
   -- The native strip (88 x 595 pt): the script's rectangles, from the bottom: meter box h-139 (fader [46 3 31 124], meter [31 3 13 124]), dB h-160,
@@ -1866,7 +1877,7 @@ test('Horizon (Dark and Light): lists from the top, rows from the bottom, the me
     local t=assert(Theme.resolve(home..name,env),name);eq(t.layout,'horizon');eq(t.row_height,10);eq(t.font,'Arimo')
   end
   local theme=assert(Theme.resolve(home..'Horizon_Dark_Theme.ReaperThemeZip',env))
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
   local function box(hit,x,y,w,hh) assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);assert(math.abs(hit.y-y)<.01,hit.id..' y '..hit.y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);assert(math.abs(hit.h-hh)<.01,hit.id..' h '..hit.h) end
   -- The native screenshot's strip: 62 pt wide, 527 pt tall, stereo pan (every box measured against it).
@@ -1919,7 +1930,7 @@ test('Horizon (Dark and Light): lists from the top, rows from the bottom, the me
   eq(#h.writes,before+1);eq(h.writes[#h.writes][2],'I_SOLO')
   -- Light draws the same rows from the same script.
   local t2=assert(Theme.resolve(home..'Horizon_Theme.ReaperThemeZip',env))
-  local v2=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),t2,{output_strip=false})
+  local v2=strip_view().new(h,g,dofile('inspector/model.lua').new(h),t2,{output_strip=false})
   g.ext_retina=2;g.w=124;g.h=1054;g.blits={};v2:frame();eq(#v2.bitmaps.missing,0);box(v2.hits.D_VOL,30.5,211,26.5,163.5)
   -- Recognised by its script: one changed rectangle falls back to the generic strip.
   local changed,n=theme.rtconfig:gsub('set idx_size(%s+)%* scale 16','set idx_size%1* scale 17')
@@ -1941,7 +1952,7 @@ test('WT Imperial V5: the script\'s blocks from the top over a fader that takes 
     eq(assert(Theme.resolve(home..name,env),name).layout,'imperial2')
   end
   local theme=assert(Theme.resolve(home..'WT_Imperial_V5_WIPsnapshot_build.ReaperThemeZip',env))
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
   local function box(hit,x,y,w,hh) assert(hit,'missing box');assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);assert(math.abs(hit.y-y)<.01,hit.id..' y '..hit.y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);assert(math.abs(hit.h-hh)<.01,hit.id..' h '..hit.h) end
   -- The native screenshot's strip: 94 pt wide, 1092 pt tall (every box measured against it and the script).
@@ -2043,7 +2054,7 @@ test('Older Imperial siblings (WT Imperial, Imperial LCS-mod dark): one layout o
       local t=assert(Theme.resolve(home..spec.file..ext,env),spec.file..ext);eq(t.layout,'imperial2');eq(t.imp2,spec.key);eq(t.row_height,spec.row)
     end
     local theme=assert(Theme.resolve(home..spec.file..'.ReaperThemeZip',env))
-    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+    local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
     local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
     -- The native screenshot's strip: its width, 1094 pt tall, balance pan; every box is the script's rectangle (the rack's rows 14 or 12 pt).
     h.a.values.I_PANMODE=3;at(spec.w,1094);eq(spec.file..':'..table.concat(v.bitmaps.missing,','),spec.file..':');spec.native(v.hits);eq(v.fx_box.rows,spec.rows[1]);eq(v.send_box.rows,spec.rows[2])
@@ -2136,7 +2147,7 @@ test('narrow panels drop the meter before controls can collide; double-click res
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)))
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)))
   for _,width in ipairs({66,74,86,122,200}) do
     g.ext_retina=2;g.w=width*2;g.h=1400;v:frame()
     eq(v.layout.meter,width>=86);eq(v.hits.meter~=nil,width>=86)
@@ -2154,7 +2165,7 @@ test('pan modes expose bounded independent controls and refuse stale mode writes
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   local m=dofile('inspector/model.lua').new(h)
   local env={cache=h.cache..'/pan',mkdir=h.RecursiveCreateDirectory}
-  local Theme=dofile('inspector/theme.lua');local View=dofile('inspector/view.lua')
+  local Theme=dofile('inspector/theme.lua');local View=strip_view()
   local dir=h.GetResourcePath()..'/ColorThemes/'
   for _,theme in ipairs({assert(Theme.resolve(REAPERTIPS)),assert(Theme.resolve(dir..'Reapertips Theme.ReaperThemeZip',env)),
     assert(Theme.resolve(dir..'Default_6.0.ReaperThemeZip',env)),assert(Theme.resolve(dir..'Default_7.0.ReaperThemeZip',env)),
@@ -2234,7 +2245,7 @@ test('Studio Graphite Console keeps tinted dark bodies, selected tops and dark l
   local Theme=dofile('inspector/theme.lua')
   local t=assert(Theme.resolve(THEME_HOME..'Studio Graphite Console.ReaperThemeZip',
     {cache=h.cache..'/graphite-view',mkdir=h.RecursiveCreateDirectory}))
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),t,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),t,{output_strip=false})
   local rects,labels={},{}
   local rect,text=v.rect,v.text
   v.rect=function(self,x,y,w,hh,col) rects[#rects+1]={x=x,y=y,w=w,h=hh,col=col};return rect(self,x,y,w,hh,col) end
@@ -2322,7 +2333,7 @@ end)
 
 test('stock themes request their own font and draw Default 7 pan cap without enlargement', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
-  local Theme=dofile('inspector/theme.lua');local View=dofile('inspector/view.lua')
+  local Theme=dofile('inspector/theme.lua');local View=strip_view()
   local env={cache=h.cache..'/pan-art',mkdir=h.RecursiveCreateDirectory};local dir=h.GetResourcePath()..'/ColorThemes/'
   local v=View.new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(dir..'Default_6.0.ReaperThemeZip',env)))
   g.w=184;v:frame()
@@ -2340,7 +2351,7 @@ end)
 
 test('Default 7 family draws theme pan cap and value-indexed marker without a generated line', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
-  local Theme=dofile('inspector/theme.lua');local View=dofile('inspector/view.lua')
+  local Theme=dofile('inspector/theme.lua');local View=strip_view()
   local env={cache=h.cache..'/pan-frames',mkdir=h.RecursiveCreateDirectory}
   for _,item in ipairs({{'Default_7_Dark_7.ReaperTheme',25},{'Default_7.0_WT_TheAntiTheme.ReaperTheme',41},
     {'Default_7.0_LCS_Flat-Anti-Theme.ReaperThemeZip',41},{'Default_7.0_WT_TheAntiTheme_custom.ReaperTheme',41}}) do
@@ -2367,7 +2378,7 @@ end)
 
 test('stereo width uses theme frames and paints shared backing before the pan face', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
-  local Theme=dofile('inspector/theme.lua');local View=dofile('inspector/view.lua')
+  local Theme=dofile('inspector/theme.lua');local View=strip_view()
   local env={cache=h.cache..'/width-frames',mkdir=h.RecursiveCreateDirectory};local dir=h.GetResourcePath()..'/ColorThemes/'
   g.w=188;g.h=1500;h.a.values.I_PANMODE=5
   for _,case in ipairs({{'Default_7.0.ReaperThemeZip','tcp_wid_knob_stack',25,true},
@@ -2430,7 +2441,7 @@ test('draw frame supports retina, nonretina, short viewport and read-only list s
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   for i=2,30 do h.fx[i]={name='FX '..i,guid='{FX'..i..'}',enabled=true} end
   local theme=assert(dofile('inspector/theme.lua').resolve(REAPERTIPS))
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme)
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme)
   for _,size in ipairs({{170,700,2},{128,430,1},{240,900,1.5}}) do
     g.ext_retina=size[3];g.w=size[1]*size[3];g.h=size[2]*size[3];v:frame()
     eq(v.width,size[1]);eq(v.height,size[2]);assert(v.hits.D_VOL);assert(v.hits.D_PAN)
@@ -2446,7 +2457,7 @@ test('setter exceptions close undo blocks and held mouse at startup does not cli
   assert(not m:set(m:snapshot(),'D_VOL',.5));eq(h.open,0)
   g.mouse_cap=1;g.mouse_x=260;g.mouse_y=830
   local theme=assert(dofile('inspector/theme.lua').resolve(REAPERTIPS))
-  local v=dofile('inspector/view.lua').new(h,g,m,theme);v:frame();eq(#h.writes,0);assert(not v.drag)
+  local v=strip_view().new(h,g,m,theme);v:frame();eq(#h.writes,0);assert(not v.drag)
 end)
 
 test('modified send sprites use integral rows and clamp last state within guide crop', function()
@@ -2462,7 +2473,7 @@ end)
 test('production UI handlers with synthetic clicks cover all controls and fader endpoints', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   local Model=dofile('inspector/model.lua');local Theme=dofile('inspector/theme.lua')
-  local v=dofile('inspector/view.lua').new(h,g,Model.new(h),assert(Theme.resolve(REAPERTIPS)));v:frame()
+  local v=strip_view().new(h,g,Model.new(h),assert(Theme.resolve(REAPERTIPS)));v:frame()
   local function point(id,cap)
     local hit=assert(v.hits[id]);g.mouse_x=(hit.x+hit.w/2)*v.scale;g.mouse_y=(hit.y+hit.h/2)*v.scale;g.mouse_cap=cap;v:frame()
   end
@@ -2490,7 +2501,7 @@ test('Apple Silicon macOS uses Retina framebuffer and native-sized controls', fu
   h.GetOS=function() return 'macOS-arm64' end
   g.ext_retina=2;g.w=414;g.h=1810
   local Theme=dofile('inspector/theme.lua')
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)))
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)))
   v:frame();eq(v.scale,2);eq(v.width,207);eq(v.height,905)
   eq(v.hits.B_MUTE.w*v.scale,42)
   eq(#h.writes,0)
@@ -2500,7 +2511,7 @@ test('tall docks give surplus height to lists, not an elongated fader', function
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)))
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)))
   local previous_rows=0
   for _,height in ipairs({700,905,1200}) do
     g.ext_retina=2;g.w=414;g.h=height*2;v:frame()
@@ -2526,7 +2537,7 @@ test('ReaTools (Classic, Dark, DarkBlack): the script\'s 80 pt strip on a printe
     eq(assert(Theme.resolve(home..'ReaTools '..ed..' V2.49.2.ReaperTheme',env),ed).layout,'reatools')
   end
   local theme=assert(Theme.resolve(home..'ReaTools Dark V2.49.2.ReaperThemeZip',env))
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
   local function box(hit,x,y,w,hh) assert(hit,'missing box');assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);assert(math.abs(hit.y-y)<.01,hit.id..' y '..hit.y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);assert(math.abs(hit.h-hh)<.01,hit.id..' h '..hit.h) end
   -- The native screenshot's strip: 80 pt wide, 785 pt tall (the script's 957 pt design less 172 pt; every box measured against it and the script).
@@ -2595,7 +2606,7 @@ test('ReaTools translucent artwork uses script brightness and stays inside the c
   for _,ed in ipairs({'Classic','Dark','DarkBlack'}) do
     local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
     local theme=assert(Theme.resolve(THEME_HOME..'ReaTools '..ed..' V2.49.2.ReaperThemeZip',{cache=h.cache..'/rt-backing-'..ed,mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}))
-    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=true})
+    local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=true})
     g.w=384;g.h=1570;v:frame()
     local rects={};local rect=v.rect
     v.rect=function(self,x,y,w,hh,color) rects[#rects+1]={x=x,y=y,w=w,h=hh,color=color};return rect(self,x,y,w,hh,color) end
@@ -2617,7 +2628,7 @@ test('ReaTools nameplates retain normal/selected art, custom track colours and t
   for _,ed in ipairs({'Classic','Dark','DarkBlack'}) do
     local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
     local theme=assert(Theme.resolve(THEME_HOME..'ReaTools '..ed..' V2.49.2.ReaperThemeZip',{cache=h.cache..'/rt-name-'..ed,mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}))
-    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=true})
+    local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=true})
     g.w=344;g.h=1570;v:frame()
     local rect,text,draw=v.rect,v.text,v.bitmaps.draw
     local fills,inks,images={},{},{}
@@ -2654,7 +2665,7 @@ test('ReaTools master selection stays independent and both narrow strips retain 
     local selected,master_selected=true,false
     h.IsTrackSelected=function(t) return t==h.master and master_selected or t==h.a and selected end
     local theme=assert(Theme.resolve(THEME_HOME..'ReaTools '..ed..' V2.49.2.ReaperThemeZip',{cache=h.cache..'/rt-states-'..ed,mkdir=h.RecursiveCreateDirectory}))
-    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=true,show_item_props=false})
+    local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=true,show_item_props=false})
     local function at(w,height) g.ext_retina=2;g.w=w*2;g.h=height*2;g.blits={};v:frame() end
     local function drawn(name)
       local a=assert(v.bitmaps:get(name,true),name)
@@ -2700,7 +2711,7 @@ test('ReaTools fits two native cards at 160 pt and send clicks use that same thr
     local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
     local theme=assert(Theme.resolve(THEME_HOME..'ReaTools '..ed..' V2.49.2.ReaperThemeZip',
       {cache=h.cache..'/rt-pair-'..ed,mkdir=h.RecursiveCreateDirectory}))
-    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{show_item_props=false})
+    local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{show_item_props=false})
     local function at(width,scale) g.ext_retina=scale;g.w=width*scale;g.h=700*scale;v:frame() end
     for _,scale in ipairs({1,2}) do
       at(159,scale);eq(v.out_snapshot,nil)
@@ -2725,7 +2736,7 @@ test('ReaTools card sampling keeps pan rows unscaled and compresses only the gui
   for _,ed in ipairs({'Classic','Dark','DarkBlack'}) do
     local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
     local theme=assert(Theme.resolve(THEME_HOME..'ReaTools '..ed..' V2.49.2.ReaperThemeZip',{cache=h.cache..'/rt-guides-'..ed,mkdir=h.RecursiveCreateDirectory}))
-    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{show_item_props=false,output_strip=false})
+    local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{show_item_props=false,output_strip=false})
     g.w=160;g.h=1570;v:frame()
     -- Observed guide geometry, not theme pixels: 162 x 1216 content, fixed margins 79/665/77/433.
     local a=assert(v.bitmaps:get('mcp_idxbg_sel',true))
@@ -2753,7 +2764,7 @@ test('paRt pairs at 98 pt with native-width controls and keeps properties fields
     h.CountSelectedMediaItems=function() return 0 end
     local theme=assert(Theme.resolve(THEME_HOME..'paRt - '..ed..'.ReaperThemeZip',
       {cache=h.cache..'/part-native-pair-'..ed,mkdir=h.RecursiveCreateDirectory}))
-    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{hide_item_props_empty=false})
+    local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{hide_item_props_empty=false})
     local function at(width,height,scale)
       g.ext_retina=scale;g.w=width*scale;g.h=height*scale;v:frame()
     end
@@ -2791,7 +2802,7 @@ test('paRt native-width routing labels fit beside an icon-only Freeze without ch
     local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
     local theme=assert(Theme.resolve(THEME_HOME..'paRt - '..ed..'.ReaperThemeZip',
       {cache=h.cache..'/part-compact-'..ed,mkdir=h.RecursiveCreateDirectory}))
-    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{})
+    local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{})
     local flakes,drawn={},{};local snowflake=v.snowflake
     v.snowflake=function(self,X2,Y2,r,c) flakes[#flakes+1]={X2,Y2,r};return snowflake(self,X2,Y2,r,c) end
     g.drawstr=function(text,flags,right) drawn[#drawn+1]={text=text,x=g.x,y=g.y,right=right,dest=g.dest} end
@@ -2853,7 +2864,7 @@ test('paRt (Dark, Dimmed, Light): the script\'s 49 pt strip centred in wider one
   end
   eq(assert(Theme.resolve(home..'paRt - Dark.ReaperTheme',env)).layout,'part')
   local theme=assert(Theme.resolve(home..'paRt - Dark.ReaperThemeZip',env))
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
   local function box(hit,x,y,w,hh) assert(hit,'missing box');assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);assert(math.abs(hit.y-y)<.01,hit.id..' y '..hit.y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);assert(math.abs(hit.h-hh)<.01,hit.id..' h '..hit.h) end
   -- The native screenshot's strip: 49 pt wide (48 and a 1 pt gap), 791 pt tall; every row measured against it (pixel columns and rows at 2 px per pt).
@@ -2924,7 +2935,7 @@ test('Realogix: the script\'s 72 pt strip, racks kept at three rows by lowering 
   local env={cache=h.cache..'/realogix',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   local t=assert(Theme.resolve(home..'Realogix.ReaperThemeZip',env));eq(t.layout,'realogix');eq(t.row_height,17)
   eq(assert(Theme.resolve(home..'Realogix.ReaperTheme',env)).layout,'realogix')
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),t,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),t,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
   local function box(hit,x,y,w,hh) assert(hit,'missing box');assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);assert(math.abs(hit.y-y)<.01,hit.id..' y '..hit.y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);assert(math.abs(hit.h-hh)<.01,hit.id..' h '..hit.h) end
   -- The native screenshot's strip: 72 pt wide, 805 pt tall (the script's 902 pt design less 97 pt), stereo pan: every box is the script's rectangle at that height.
@@ -3021,7 +3032,7 @@ test('Default 3.0 and 4.0: the old stock strips, one layout on two geometries, r
   for _,sp in ipairs(specs) do
     local t=assert(Theme.resolve(home..'Default_'..sp.n..'.0.ReaperThemeZip',env));eq(t.layout,'default34');eq(t.d34,sp.n);eq(t.row_height,14)
     eq(assert(Theme.resolve(home..'Default_'..sp.n..'.0.ReaperTheme',env)).layout,'default34')
-    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),t,{output_strip=false})
+    local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),t,{output_strip=false})
     local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
     h.a.values.I_PANMODE=3;at(sp.w,sp.h);eq(#v.bitmaps.missing,0);sp.ref(v.hits)
     eq(v.fx_box.y,sp.n==4 and 13 or 0) -- the native lists start at 0 pt (3.0) and 13 pt (4.0, measured from its screenshot)
@@ -3098,7 +3109,7 @@ test('Echolot (FeedTheCat mod): the script\'s 102 pt strip, racks kept at three 
   local env={cache=h.cache..'/echolot',mkdir=function(p) os.execute('mkdir -p \"'..p..'\"') end}
   local t=assert(Theme.resolve(home..'Echolot_FTC.ReaperThemeZip',env));eq(t.layout,'echolot');eq(t.row_height,23)
   eq(assert(Theme.resolve(home..'Echolot_FTC.ReaperTheme',env)).layout,'echolot')
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),t,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),t,{output_strip=false})
   local function at(w,hgt) g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};g.calls={};v:frame() end
   local function box(hit,x,y,w,hh) assert(hit,'missing box');assert(math.abs(hit.x-x)<.01,hit.id..' x '..hit.x);assert(math.abs(hit.y-y)<.01,hit.id..' y '..hit.y);assert(math.abs(hit.w-w)<.01,hit.id..' w '..hit.w);assert(math.abs(hit.h-hh)<.01,hit.id..' h '..hit.h) end
   -- The native screenshot's strip: 102 pt wide, 791 pt tall (the script's 702 pt design plus 89 pt), stereo pan: every box is the script's rectangle at that height.
@@ -3173,7 +3184,7 @@ test('send knobs: Default 4.0, Horizon and WT Imperial V5 draw the theme\'s own 
   local function blits(pat) local r={};for i,b in ipairs(g.blits) do if (g.images[b[1]] or ''):find(pat) then r[#r+1]={b=b,a=alphas[i]} end end return r end
   local function run(file,w,hgt,midi)
     local t=assert(Theme.resolve(home..file,env))
-    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),t,{output_strip=false})
+    local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),t,{output_strip=false})
     if midi then h.a.values.I_MIDIHWOUT=0;h.GetMIDIOutputName=function() return true,'MIDI Interface' end
     else h.a.values.I_MIDIHWOUT=-1;h.GetMIDIOutputName=function() return false,'' end end
     h.a.values.I_PANMODE=3;g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.blits={};alphas={};g.calls={};v:frame()
@@ -3223,7 +3234,7 @@ test('cosmetic fixes: Horizon/paRt meter glyph, Imperial LCS master logo, ReaToo
   -- Horizon and paRt: meter_mute when muted, meter_unsolo when another track is soloed and this one is not, neither when active.
   for _,spec in ipairs({{'Horizon_Theme.ReaperThemeZip',62,527},{'paRt - Dark.ReaperThemeZip',49,791}}) do
     local t=assert(Theme.resolve(home..spec[1],env))
-    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),t,{output_strip=false})
+    local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),t,{output_strip=false})
     g.ext_retina=2;g.w=spec[2]*2;g.h=spec[3]*2
     h.a.values.B_MUTE=0;h.a.values.I_SOLO=0;h.AnyTrackSolo=function() return false end
     g.blits={};v:frame();assert(not has_blit('meter_mute%.png$') and not has_blit('meter_unsolo%.png$'))
@@ -3234,14 +3245,14 @@ test('cosmetic fixes: Horizon/paRt meter glyph, Imperial LCS master logo, ReaToo
   h.a.values.B_MUTE=0;h.a.values.I_SOLO=0;h.AnyTrackSolo=function() return false end
   -- Imperial LCS-mod master: logo restored when fader is shortened, and inert mixer_menu skipped when it would overlap the logo.
   local tlcs=assert(Theme.resolve(home..'Imperial_LCS-mod-dark_v3.ReaperThemeZip',env))
-  local vlcs=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),tlcs,{output_strip=true})
+  local vlcs=strip_view().new(h,g,dofile('inspector/model.lua').new(h),tlcs,{output_strip=true})
   for _,hgt in ipairs({340,409,454,600,700,900}) do
     g.ext_retina=2;g.w=200*2;g.h=hgt*2;g.blits={};vlcs:frame()
     eq(#vlcs.bitmaps.missing,0)
   end
   -- ReaTools master: top (12 pt) and bottom (13 pt) accent bands load ci/mcp_masterlabelcolor and draw even when track colour bars are hidden.
   local trt=assert(Theme.resolve(home..'ReaTools Dark V2.49.2.ReaperThemeZip',env))
-  local vrt=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),trt,{output_strip=true})
+  local vrt=strip_view().new(h,g,dofile('inspector/model.lua').new(h),trt,{output_strip=true})
   g.ext_retina=2;g.w=180*2;g.h=785*2;g.calls={};vrt:frame()
   assert(vrt.bitmaps:get('ci/mcp_masterlabelcolor',true)~=nil,'master accent colour art loaded')
   local top_band,bot_band=false,false
@@ -3319,7 +3330,7 @@ test('Freeze button: inspected strip only, never overlapping or losing rack rows
     local path=sp[1]:find('/',1,true) and sp[1] or home..sp[1]
     local theme=assert(Theme.resolve(path,env),path)
     if theme then
-      local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+      local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
       for _,mode in ipairs({3,5,6}) do
         local prev_rows=0
         for _,hgt in ipairs({340,380,409,454,520,600,700,900}) do
@@ -3366,7 +3377,7 @@ test('Freeze button: inspected strip only, never overlapping or losing rack rows
   assert(checked>=900,'enough Freeze geometry checked: '..checked)
   -- A master track selected in REAPER has no Freeze button either.
   local theme=assert(Theme.resolve(home..'Default_7.0.ReaperThemeZip',env))
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   h.selected=h.master;h.master.color=nil;g.ext_retina=2;g.w=240;g.h=1800;v:frame();assert(v.snapshot.master);eq(v.hits.freeze,nil);h.selected=h.a
   eq(#h.writes,0)
 end)
@@ -3385,7 +3396,7 @@ test('Master / Parent label: its capitals are centred on its face like Freeze\'s
     local path=file:find('/',1,true) and file or home..file
     local theme=assert(Theme.resolve(path,env),path)
     if theme then
-      local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+      local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
       for _,parent in ipairs({false,true}) do
         h.a.parent=parent and h.b or nil
         for _,hgt in ipairs({340,380,409,454,520,600,700,900}) do
@@ -3410,7 +3421,7 @@ end)
 
 test('Freeze narrowing keeps the snowflake centred and drops only text when the group cannot fit', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),nil,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),nil,{output_strip=false})
   local flakes={};local snowflake=v.snowflake
   v.snowflake=function(self,X2,Y2,r,c) flakes[#flakes+1]={X2,Y2,r};return snowflake(self,X2,Y2,r,c) end
   for _,scale in ipairs({1,2}) do
@@ -3441,7 +3452,7 @@ test('Freeze button: styling, left click (stereo / Smart-freeze / fallback / unf
   local home=THEME_HOME
   local env={cache=h.cache..'/freezec',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}
   local theme=assert(Theme.resolve(home..'Default_7.0.ReaperThemeZip',env))
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme,{output_strip=false})
   local flakes=0;local snowflake=v.snowflake
   v.snowflake=function(self,...) flakes=flakes+1;return snowflake(self,...) end
   local function at(w,hgt) flakes=0;g.ext_retina=2;g.w=w*2;g.h=hgt*2;g.calls={};g.mouse_x,g.mouse_y,g.mouse_cap=0,0,0;v:frame() end
@@ -4111,7 +4122,7 @@ local function drag_rig(width)
   h.GetOS=function() return 'macOS-arm64' end
   h.fx={{guid='{FX1}',name='VST: One',enabled=true},{guid='{FX2}',name='VST: Two',enabled=true},{guid='{FX3}',name='VST: Three',enabled=true}}
   local Theme=dofile('inspector/theme.lua');local m=dofile('inspector/model.lua').new(h)
-  local v=dofile('inspector/view.lua').new(h,g,m,assert(Theme.resolve(REAPERTIPS)))
+  local v=strip_view().new(h,g,m,assert(Theme.resolve(REAPERTIPS)))
   g.ext_retina=2;g.w=(width or 180)*2;g.h=1400;v:frame()
   local R={h=h,g=g,v=v,m=m}
   function R.mouse(x,y,cap) g.mouse_x=x*v.scale;g.mouse_y=y*v.scale;g.mouse_cap=cap;v:frame() end
@@ -4953,7 +4964,7 @@ test('ReaTools properties sections stay usable at the same 160 pt threshold as p
     attach_items(h,{make_item('properties.wav')})
     local theme=assert(Theme.resolve(THEME_HOME..'ReaTools '..edition..' V2.49.2.ReaperThemeZip',
       {cache=h.cache..'/rt-properties-'..edition,mkdir=h.RecursiveCreateDirectory}))
-    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),theme)
+    local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),theme)
     for _,section in ipairs({'item','take','pitch','source'}) do
       v.item_panel.open={item=false,take=false,pitch=false,source=false}
       v.item_panel.open[section]=true
@@ -5248,7 +5259,7 @@ end)
 -- Fixed layout contracts by default; installed-artwork mode uses the same assertions.
 test('Every strip layout translates direct graphics calls exactly once below Item Properties', function()
   local fake=dofile('tests/synthetic.lua')
-  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  local Theme,View,Model=dofile('inspector/theme.lua'),strip_view(),dofile('inspector/model.lua')
   local home=THEME_HOME
   local names={'Default_6.0','Default_7.0','TK Theme Dark','TK Theme Light','80gray v2.2 Classic',
     'theFRXST 3.three','Mydaw','CSIX-SX-dark','CSIX-DM-Onyx','Flat Madness CI 5.1.0 Dark','iconEX Light',
@@ -5323,7 +5334,7 @@ test('keep last track: off by default; when on, an unselected track stays on sho
   local Theme=dofile('inspector/theme.lua')
   local theme=assert(Theme.resolve(os.getenv('HOME')..'/Library/Application Support/REAPER/ColorThemes/Default_7.0.ReaperThemeZip',
     {cache=h.cache..'/freezec',mkdir=function(p) os.execute('mkdir -p "'..p..'"') end}))
-  local v=dofile('inspector/view.lua').new(h,g,Model.new(h),theme,{output_strip=false});v.model.keep_last=true
+  local v=strip_view().new(h,g,Model.new(h),theme,{output_strip=false});v.model.keep_last=true
   local function press(id,cap)
     local hit=assert(v.hits[id],id);g.mouse_x=(hit.x+hit.w/2)*v.scale;g.mouse_y=(hit.y+hit.h/2)*v.scale
     g.mouse_cap=cap;v:frame();g.mouse_cap=0;v:frame()
@@ -5380,7 +5391,7 @@ test('send knob: a double-click sets 0 dB and opens nothing; a single click on i
 end)
 
 test('typed values: volume, pan and width text is read as REAPER prints it; anything else is refused', function()
-  local V=dofile('inspector/view.lua')
+  local V=strip_view()
   local function near(a,b) assert(a and math.abs(a-b)<1e-9,tostring(a)..' ~= '..tostring(b)) end
   near(V.parse_gain('0'),1);near(V.parse_gain('-6'),10^(-6/20));near(V.parse_gain('+3 dB'),10^(3/20));near(V.parse_gain('-4,5dB'),10^(-4.5/20))
   eq(V.parse_gain('-inf'),0);eq(V.parse_gain(' -INF '),0)
@@ -5402,7 +5413,7 @@ test('typed values: double-clicking the pan text or the volume readout asks for 
   local under_text=0
   for _,path in ipairs({REAPERTIPS,dir..'Reapertips Theme.ReaperThemeZip',dir..'Default_6.0.ReaperThemeZip',dir..'Default_7.0.ReaperThemeZip'}) do
     h.a.values.D_VOL=1;h.a.values.D_PAN=0;h.a.values.I_PANMODE=3;h.master.values.D_VOL=1;h.writes={};h.undos={}
-    local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(path,env)))
+    local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(path,env)))
     g.ext_retina=2;g.w=360;g.h=1800;v:frame()
     local asked,reply,title={},nil,nil
     h.GetUserInputs=function(t,_,_,current) asked[#asked+1]=current;title=t;return reply~=nil,reply end
@@ -5453,7 +5464,7 @@ test('control menus: mute, solo, monitor, record, automation and name right-clic
   h.GetOS=function() return 'macOS-arm64' end
   local Theme=dofile('inspector/theme.lua')
   local strip_menu=0
-  local v=dofile('inspector/view.lua').new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)),{menu=function() strip_menu=strip_menu+1 end})
+  local v=strip_view().new(h,g,dofile('inspector/model.lua').new(h),assert(Theme.resolve(REAPERTIPS)),{menu=function() strip_menu=strip_menu+1 end})
   g.ext_retina=2;g.w=360;g.h=1400;v:frame()
   local function right(id,choice)
     local hit=assert(v.hits[id],id);g.mouse_x=(hit.x+hit.w/2)*2;g.mouse_y=(hit.y+hit.h/2)*2
@@ -5575,7 +5586,7 @@ end)
 test('rack cells start where each theme\'s script puts its rack: Reapertips v1.95 3.5 pt in from both edges, Default 7 2 pt, Default 6 1.5 pt, v1.90 at the edge; never left of the strip', function()
   local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
   h.GetOS=function() return 'macOS-arm64' end
-  local Theme=dofile('inspector/theme.lua');local View=dofile('inspector/view.lua')
+  local Theme=dofile('inspector/theme.lua');local View=strip_view()
   local env={cache=h.cache..'/inset',mkdir=h.RecursiveCreateDirectory}
   local function cells(path,name)
     local theme=assert(Theme.resolve(path,env))
@@ -5825,7 +5836,7 @@ end)
 
 test('UI bold caps oversized Imperial V5 section titles without shrinking track numbers or other themes', function()
   local fake=dofile('tests/synthetic.lua')
-  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  local Theme,View,Model=dofile('inspector/theme.lua'),strip_view(),dofile('inspector/model.lua')
   for _,name in ipairs({'WT_Imperial_V5_WIPsnapshot_build','WT_Imperial','Imperial_LCS-mod-dark_v3','Default_7.0'}) do
     local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
     local a,b=make_item('one.wav'),make_item('two.wav');b.values.B_MUTE=1;attach_items(h,{a,b})
@@ -5847,7 +5858,7 @@ end)
 
 test('Older Imperial paired strips use native track/master proportions and keep pointer and divider origins aligned', function()
   local fake=dofile('tests/synthetic.lua')
-  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  local Theme,View,Model=dofile('inspector/theme.lua'),strip_view(),dofile('inspector/model.lua')
   for _,spec in ipairs({{'WT_Imperial',94},{'Imperial_LCS-mod-dark_v3',70},{'Default_7.0',86}}) do
     local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end
     local th=assert(Theme.resolve(THEME_HOME..spec[1]..'.ReaperThemeZip',{cache=h.cache..'/strip-split',mkdir=h.RecursiveCreateDirectory}))
@@ -5893,7 +5904,7 @@ end)
 
 test('Older Imperial compact meters survive expanded Item Properties and stay clear of controls and master branding', function()
   local fake=dofile('tests/synthetic.lua')
-  local Theme,View,Model=dofile('inspector/theme.lua'),dofile('inspector/view.lua'),dofile('inspector/model.lua')
+  local Theme,View,Model=dofile('inspector/theme.lua'),strip_view(),dofile('inspector/model.lua')
   for _,spec in ipairs({{'WT_Imperial',94},{'Imperial_LCS-mod-dark_v3',70}}) do
     local h,g=fake.host(),fake.gfx();h.GetOS=function() return 'macOS-arm64' end;attach_items(h,{make_item('meter.wav')})
     local th=assert(Theme.resolve(THEME_HOME..spec[1]..'.ReaperThemeZip',{cache=h.cache..'/compact-meter',mkdir=h.RecursiveCreateDirectory}))
@@ -5933,6 +5944,640 @@ test('Older Imperial compact meters survive expanded Item Properties and stay cl
     assert(compact[''] and compact['out:'],'both strips exercise the compact fallback')
     local hit=assert(v.hits.meter);v.peak=2;hit.action();eq(v.peak,0)
     eq(#h.writes,0)
+  end
+end)
+
+test('Notes JSON preserves containers, strings, null and integer numbers', function()
+  local J=dofile('inspector/json.lua')
+  local raw='{"a":[],"o":{},"n":3874354175,"huge":123456789012345678901,"k\\u0000ey":"\\uD83C\\uDFB5\\n\\t","null":null}'
+  local doc=assert(J.decode(raw));eq(J.kind(doc.a),'array');eq(J.kind(doc.o),'object')
+  eq(doc.n,3874354175);eq(math.type(doc.n),'integer');eq(doc['k\0ey'],'🎵\n\t')
+  local encoded=J.encode(doc);assert(encoded:find('123456789012345678901',1,true))
+  local again=assert(J.decode(encoded));eq(J.kind(again.a),'array');eq(J.kind(again.o),'object');eq(again.n,doc.n)
+  for _,bad in ipairs({'{"a":}', '[1,]', '01', '1e', '"\\uD800"', '{"x":1,"x":2}', 'true junk'}) do
+    assert(not J.decode(bad),bad)
+  end
+end)
+
+local function notes_host()
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  h.project_notes='project';h.project_tk=''
+  h.NF_GetSWSTrackNotes=function(t) return t.notes or '' end
+  h.NF_SetSWSTrackNotes=function(t,text) t.notes=text;h.writes[#h.writes+1]={'notes',t,text} end
+  h.GetSetProjectNotes=function(p,set,text)
+    eq(p,h.project);if set then h.project_notes=text;h.writes[#h.writes+1]={'project_notes',p,text} end
+    return h.project_notes
+  end
+  local track_string=h.GetSetMediaTrackInfo_String
+  h.GetSetMediaTrackInfo_String=function(t,key,text,set)
+    if key~='P_EXT:TK_NOTES_SHARED' then return track_string(t,key,text,set) end
+    if set then t.tk=text;h.writes[#h.writes+1]={'tk',t,text} end
+    if t.tk==nil then return false,'' end                     -- as REAPER: a key that was never written reads as failure
+    return true,t.tk
+  end
+  h.GetProjExtState=function(p,ns,key) eq(p,h.project);eq(ns,'TK_NOTES_SHARED');eq(key,'PROJECT::blocks');return h.project_tk~='' and 1 or 0,h.project_tk end
+  h.SetProjExtState=function(p,ns,key,text)
+    eq(p,h.project);eq(ns,'TK_NOTES_SHARED');eq(key,'PROJECT::blocks');h.project_tk=text;h.writes[#h.writes+1]={'project_tk',p,text};return 1
+  end
+  return h,g,dofile('inspector/model.lua').new(h)
+end
+
+local TK_DOCUMENT='{"version":1,"rev":7,"owner":"tk","updated_at":3,"future":{"empty":[],"color":3874354175},"blocks":[{"id":"one","title":"First","body":"alpha","updated_at":1,"app":{"tk":{"foo":[]},"wb":{"bar":{}}},"images":[{"unknown":true}]},{"id":"two","body":"beta"},{"id":"three","body":"gamma"}]}'
+
+test('Notes model: SWS track and native master writes pin identity, never selection or ganging', function()
+  local h,g,m=notes_host();h.a.notes='track'
+  local token=m:snapshot();local note=m:read_notes(token,'sws');eq(note.text,'track');assert(not note.readonly)
+  h.selected=h.b;m:snapshot();m.gang=true
+  assert(m:commit_notes(note,'edited'));eq(h.a.notes,'edited');eq(h.b.notes,nil);eq(#h.undos,1);eq(h.open,0)
+  assert(m:commit_notes(m:read_notes(token,'sws'),'edited'));eq(#h.undos,1)
+  local master=m:read_notes(m:output_snapshot(m:snapshot(),h.master),'sws');eq(master.text,'project')
+  assert(m:commit_notes(master,'native'));eq(h.project_notes,'native');eq(#h.undos,2)
+  h.NF_GetSWSTrackNotes=nil;h.NF_SetSWSTrackNotes=nil
+  local missing=m:read_notes(token,'sws');assert(missing.readonly);eq(missing.text,'SWS extension needed for track notes')
+  assert(not m:commit_notes(missing,'no'));eq(#h.undos,2)
+  h.selected=h.master;eq(m:read_notes(m:snapshot(),'sws').text,'native')
+end)
+
+test('Notes model: stale GUID, deleted track, closed or switched project refuse without Undo', function()
+  for _,invalidate in ipairs({function(h) h.a.valid=false end,function(h) h.a.guid='{NEW}' end,function(h) h.project={} end}) do
+    local h,g,m=notes_host();local note=m:read_notes(m:snapshot(),'sws');invalidate(h)
+    local ok,why=m:commit_notes(note,'unsafe');assert(not ok);assert(why);eq(#h.writes,0);eq(#h.undos,0)
+  end
+end)
+
+test('TK notes: plain and base64 read, commit reloads by id and preserves every unrelated field', function()
+  local h,g,m=notes_host();local Store=dofile('inspector/notes_store.lua');local J=dofile('inspector/json.lua')
+  h.a.tk=TK_DOCUMENT
+  local note=m:read_notes(m:snapshot(),'tk');eq(note.text,'alpha');eq(note.count,3);eq(note.block_id,'one')
+  h.a.tk=Store.base64_encode(TK_DOCUMENT);eq(m:read_notes(m:snapshot(),'tk',2).text,'beta')
+  local external=assert(J.decode(TK_DOCUMENT));external.rev=11;external.blocks[2].body='external'
+  external.new_unknown=J.object({v=J.array()});h.a.tk=Store.base64_encode(J.encode(external))
+  assert(m:commit_notes(note,'new\r\nbody'));local doc=assert(J.decode(assert(Store.base64_decode(h.a.tk))))
+  eq(doc.rev,12);eq(doc.owner,'just_the_strip');eq(doc.blocks[1].body,'new\nbody');assert(doc.updated_at>3)
+  eq(doc.blocks[1].updated_at,doc.updated_at);eq(doc.blocks[2].body,'external');eq(doc.blocks[3].body,'gamma')
+  eq(doc.future.color,3874354175);eq(math.type(doc.future.color),'integer');eq(J.kind(doc.future.empty),'array')
+  eq(J.kind(doc.blocks[1].app.tk.foo),'array');eq(J.kind(doc.blocks[1].app.wb.bar),'object')
+  eq(doc.blocks[1].images[1].unknown,true);eq(J.kind(doc.new_unknown.v),'array');eq(#h.undos,1)
+  local project=m:read_notes(m:output_snapshot(m:snapshot(),h.master),'tk');assert(m:commit_notes(project,'project tk'))
+  eq(assert(J.decode(h.project_tk)).blocks[1].body,'project tk')
+end)
+
+test('TK notes: first edit creates current shared document without migration or legacy writes', function()
+  local h,g,m=notes_host();local J=dofile('inspector/json.lua');local Store=dofile('inspector/notes_store.lua')
+  local note=m:read_notes(m:snapshot(),'tk');eq(note.text,'');assert(not note.readonly)
+  assert(m:commit_notes(note,'first'));local d=assert(J.decode(Store.base64_decode(h.a.tk)))
+  eq(d.version,1);eq(d.rev,1);eq(d.migration,nil);eq(d.owner,'just_the_strip');eq(#d.blocks,1)
+  local b=d.blocks[1];assert(type(b.id)=='string' and b.id~='');eq(b.title,'Notes');eq(b.font_size,14)
+  eq(b.font_family,'sans-serif');eq(b.text_color,0xE6EDF3FF);eq(b.align,'left');eq(b.created_at,b.updated_at)
+  for _,k in ipairs({'strokes','line_colors','images'}) do assert(type(b[k])=='table' and next(b[k])==nil) end
+  eq(J.kind(b.app.tk),'object');eq(J.kind(b.app.wb),'object');eq(#h.writes,1)
+end)
+
+test('TK notes: unsupported, malformed, non-list and missing-block documents are never overwritten', function()
+  local h,g,m=notes_host()
+  for _,raw in ipairs({'{"version":2,"blocks":[{"id":"one","body":"future"}]}','{broken','{"version":1,"blocks":{}}','{"version":1,"rev":1,"blocks":{"a":{"body":"decodable"}}}'}) do
+    h.a.tk=raw;local note=m:read_notes(m:snapshot(),'tk');assert(note.readonly)
+    if raw:find('future',1,true) then eq(note.text,'future') end
+    if raw:find('decodable',1,true) then eq(note.text,'decodable') end
+    assert(not m:commit_notes(note,'unsafe'));eq(h.a.tk,raw)
+  end
+  h.a.tk=TK_DOCUMENT;local note=m:read_notes(m:snapshot(),'tk')
+  h.a.tk='{"version":1,"rev":8,"blocks":[{"id":"other","body":"safe"}]}'
+  local raw=h.a.tk;local ok,why=m:commit_notes(note,'lost');assert(not ok);assert(why:find('block'));eq(h.a.tk,raw)
+  eq(#h.writes,0);eq(#h.undos,0)
+end)
+
+local function notes_view(options)
+  options=options or {show_item_props=false}
+  if options.show_notes==nil then options.show_notes=true end
+  local h,g,m=notes_host()
+  local theme=assert(dofile('inspector/theme.lua').resolve(REAPERTIPS))
+  local v=strip_view().new(h,g,m,theme,options)
+  return h,g,v
+end
+local function notes_click(v,g,id,x)
+  local hit=assert(v.hits[id],id)
+  g.mouse_x=(hit.x+(x or hit.w/2))*v.scale;g.mouse_y=(hit.y+hit.h/2)*v.scale
+  g.mouse_cap=1;v:frame();g.mouse_cap=0;v:frame()
+end
+
+test('Notes bands reserve strip height, work narrow, and hidden geometry equals the original layout', function()
+  local h,g,v=notes_view({show_notes=false,show_item_props=false})
+  v:frame();local before={};for id,hit in pairs(v.hits) do before[id]={hit.x,hit.y,hit.w,hit.h} end
+  local old_height=v.height;v.options.show_notes=true;v:frame();assert(v.hits['notes:body'])
+  local band=v.hits['notes:body'];assert(v.hits.B_MUTE.y<band.y)
+  notes_click(v,g,'B_MUTE');eq(h.a.values.B_MUTE,1)
+  notes_click(v,g,'notes:header');assert(v.notes.left.collapsed);assert(not v.hits['notes:body'])
+  v.options.show_notes=false;v:frame();eq(v.height,old_height)
+  for id,box in pairs(before) do local hit=assert(v.hits[id],id);eq(hit.x,box[1]);eq(hit.y,box[2]);eq(hit.w,box[3]);eq(hit.h,box[4]) end
+  g.w=220;v.options.show_notes=true;v.notes.left.collapsed=false;v:frame();assert(v.hits['notes:body']);assert(not v.hits['out:notes:body'])
+  notes_click(v,g,'B_MUTE');eq(h.a.values.B_MUTE,0)
+end)
+
+test('Notes bands follow each strip target, step through three blocks, and poll without writing', function()
+  local h,g,v=notes_view();g.w=440;h.a.notes='left';v:frame()
+  eq(v.notes.left.note.text,'left');eq(v.notes.right.note.text,'project')
+  h.a.parent=h.b;h.b.notes='parent';v:frame();eq(v.notes.right.note.text,'parent')
+  h.a.parent=nil;v.choice[h.a.guid]=h.b;v:frame();eq(v.notes.right.note.text,'parent')
+  v.options.notes_source='tk';h.a.tk=TK_DOCUMENT;v:frame();eq(v.notes.left.note.text,'alpha')
+  notes_click(v,g,'notes:next');eq(v.notes.left.note.text,'beta');eq(v.notes.left.note.index,2)
+  notes_click(v,g,'notes:next');eq(v.notes.left.note.text,'gamma');eq(v.notes.left.note.index,3)
+  notes_click(v,g,'notes:prev');eq(v.notes.left.note.text,'beta')
+  v.options.notes_source='sws';v:frame();h.a.notes='external';h.clock=h.clock+.51;v:frame()
+  eq(v.notes.left.note.text,'external');eq(#h.writes,0);eq(#h.undos,0)
+end)
+
+test('Notes editor handles UTF-8, wrapped click placement, newline deletion and navigation', function()
+  local E=dofile('inspector/notes_editor.lua');local e=E.new('ab\n🎵é')
+  e.caret=#e.text;e:key(8,0);eq(e.text,'ab\n🎵');e:key(8,0);eq(e.text,'ab\n')
+  e:key(8,0);eq(e.text,'ab');e:key(13,0);e:key(string.byte('z'),0);eq(e.text,'ab\nz')
+  e:key(E.HOME,0);e:key(E.DELETE,0);eq(e.text,'ab\n')
+  e:key(E.LEFT,0);eq(e.caret,2);e:key(E.RIGHT,0);eq(e.caret,3)
+  e:key(E.UP,0);eq(e.caret,0);e:key(E.END,0);eq(e.caret,2);e:key(E.DOWN,0);eq(e.caret,3)
+  e=E.new('abcdéf');local measure=function(s) return utf8.len(s)*5 end
+  local rows=e:layout(15,measure);eq(#rows,2);eq(rows[1].text,'abc');eq(rows[2].text,'déf')
+  e:click(7,1,15,measure);eq(e.caret,4);e:key(E.DELETE,0);eq(e.text,'abcdf')
+  e:key(0x7501F3B5,0);assert(e.text:find('🎵',1,true))
+end)
+
+local function notes_app()
+  local h,g=notes_host();local app=dofile('inspector/app.lua').new(h,g)
+  assert(app:start());assert(app:frame());return h,g,app
+end
+local function notes_key(app,g,key,cap)
+  g.key=key;g.mouse_cap=cap or 0;local alive=app:frame();g.key=0;return alive
+end
+
+test('Notes app: typing stays in place; Escape cancels without quitting; outside click commits once', function()
+  local h,g,app=notes_app();local v=app.view;app:set_escape_closes(true)
+  local focus=0;h.SetCursorContext=function() focus=focus+1 end
+  notes_click(v,g,'notes:body',4);assert(v.notes.edit);eq(focus,0)
+  assert(notes_key(app,g,string.byte('a')));assert(notes_key(app,g,13));assert(notes_key(app,g,string.byte('b')))
+  eq(v.notes.edit.editor.text,'a\nb');eq(#h.writes,0)
+  assert(notes_key(app,g,27));assert(not app.closed);assert(not v.notes.edit);eq(h.a.notes,nil);eq(#h.undos,0)
+  notes_click(v,g,'notes:body',4);notes_key(app,g,string.byte('x'));notes_click(v,g,'B_MUTE')
+  eq(h.a.notes,'x');eq(h.a.values.B_MUTE,1);eq(#h.undos,2);assert(not v.notes.edit)
+  app:stop();eq(#h.undos,2)
+end)
+
+test('Notes app: paste, UTF-8, Cmd/Ctrl+Enter and caret click placement use the real key path', function()
+  local h,g,app=notes_app();local v=app.view
+  notes_click(v,g,'notes:body',4);h.CF_GetClipboard=function(...) eq(select('#',...),0);return 'é🎵\r\nend' end
+  notes_key(app,g,22,4);eq(v.notes.edit.editor.text,'é🎵\nend')
+  local E=dofile('inspector/notes_editor.lua')
+  notes_key(app,g,E.HOME);notes_key(app,g,8);eq(v.notes.edit.editor.text,'é🎵end')
+  notes_key(app,g,8);eq(v.notes.edit.editor.text,'éend')
+  notes_key(app,g,13,32);eq(h.a.notes,'éend');eq(#h.undos,1);assert(not v.notes.edit)
+  h.a.notes='abc';h.clock=h.clock+.51;v:frame();local body=v.hits['notes:body']
+  -- Synthetic font advances 10 device pixels per ASCII character at scale 2.
+  g.mouse_x=(body.x+4+5)*v.scale;g.mouse_y=(body.y+4+3)*v.scale;g.mouse_cap=1;v:frame();g.mouse_cap=0;v:frame()
+  eq(v.notes.edit.editor.caret,1);notes_key(app,g,string.byte('X'));notes_key(app,g,13,4);eq(h.a.notes,'aXbc')
+  notes_click(v,g,'notes:body',4);h.CF_GetClipboard=nil;local text=v.notes.edit.editor.text;notes_key(app,g,22,4)
+  eq(v.notes.edit.editor.text,text);notes_key(app,g,27);app:stop()
+end)
+
+test('Notes app: selection commits original target, stale targets refuse, and shutdown flushes only open edits', function()
+  local h,g,app=notes_app();local v=app.view
+  notes_click(v,g,'notes:body',4);notes_key(app,g,string.byte('a'));h.selected=h.b;app:frame()
+  eq(h.a.notes,'a');eq(h.b.notes,nil);assert(not v.notes.edit);eq(#h.undos,1)
+  notes_click(v,g,'notes:body',4);notes_key(app,g,string.byte('b'));h.b.guid='{REPLACED}';app:frame()
+  eq(h.b.notes,nil);eq(#h.undos,1);assert(v.notice.text:find('discarded'));assert(not v.notes.edit)
+  notes_click(v,g,'notes:body',4);notes_key(app,g,string.byte('s'));app:stop();eq(h.b.notes,'s');eq(#h.undos,2)
+  app:stop();eq(#h.undos,2)
+end)
+
+test('Notes app: visibility, both disclosures and source persist without note writes', function()
+  local h,g,app=notes_app();local v=app.view
+  eq(v.options.show_notes,true);eq(v.options.notes_source,'sws');g.w=440;v:frame()
+  notes_click(v,g,'notes:header');notes_click(v,g,'out:notes:header')
+  eq(h.ext['JustTheStrip/notes_collapsed'],'1');eq(h.ext['JustTheStrip/notes_out_collapsed'],'1')
+  g.menu=0;app:menu();local menu=g.menus[#g.menus];assert(menu:find('!Show notes',1,true));assert(menu:find('TK Notes and Workbench',1,true))
+  g.menu=16;app:menu();eq(v.options.show_notes,false)
+  g.menu=18;app:menu();eq(v.options.notes_source,'tk');eq(h.ext['JustTheStrip/notes_source'],'tk');app:stop()
+  local again=dofile('inspector/app.lua').new(h,g);assert(again:start());eq(again.view.options.show_notes,false)
+  eq(again.view.options.notes_source,'tk');assert(again.view.notes.left.collapsed);assert(again.view.notes.right.collapsed)
+  again:set_smart_freeze(true);eq(h.ext['JustTheStrip/notes_source'],'tk');eq(h.ext['JustTheStrip/show_notes'],'0')
+  g.menu=17;again:menu();eq(again.view.options.notes_source,'sws');again:stop();eq(#h.writes,0);eq(#h.undos,0)
+end)
+
+test('Notes geometry stays clear of both bands with expanded properties across theme layouts', function()
+  local Theme=dofile('inspector/theme.lua')
+  for _,name in ipairs({'Reapertips Theme_Custom2','Default_6.0','Default_7.0','TK Theme Dark','80gray v2.2 Classic',
+    'theFRXST 3.three','Mydaw','CSIX-SX-dark','Flat Madness CI 5.1.0 Dark','iconEX Light','nvk_THEME_Dark',
+    'Horizon_Theme','WT_Imperial_V5_WIPsnapshot_build','WT_Imperial','Imperial_LCS-mod-dark_v3',
+    'ReaTools Dark V2.49.2','paRt - Dark','Realogix','Default_3.0','Default_4.0','Echolot_FTC'}) do
+    local h,g,m=notes_host();attach_items(h,{make_item('notes.wav')})
+    local file=name=='Reapertips Theme_Custom2' and REAPERTIPS or THEME_HOME..name..'.ReaperThemeZip'
+    local theme=assert(Theme.resolve(file,{cache=h.cache..'/notes-layout',mkdir=h.RecursiveCreateDirectory}))
+    local v=strip_view().new(h,g,m,theme,{show_notes=true,hide_item_props_empty=false,sections={item=true,take=true,pitch=true,source=true}})
+    for _,height in ipairs({430,700}) do
+      g.w=440;g.h=height*2;v:frame();local left=assert(v.hits['notes:header']);local right=assert(v.hits['out:notes:header'])
+      for id,hit in pairs(v.hits) do
+        if not hit.notes and not id:match('^item:') then
+          local band=id:match('^out:') and right or left
+          assert(hit.y+hit.h<=band.y+.5,name..' '..height..' '..id..' overlaps Notes')
+        end
+      end
+      notes_click(v,g,'B_MUTE');notes_click(v,g,'out:B_MUTE')
+      eq(h.a.values.B_MUTE,h.master.values.B_MUTE)
+    end
+  end
+end)
+
+test('Notes JSON retains high precision numeric tokens in unknown fields and rejects invalid UTF-8', function()
+  local J=dofile('inspector/json.lua')
+  local raw='{"n":0.1234567890123456789012345,"a":[1.234567890123456789e99],"negative":-9223372036854775808}'
+  local doc=assert(J.decode(raw));local encoded=J.encode(doc)
+  assert(encoded:find('0.1234567890123456789012345',1,true));assert(encoded:find('1.234567890123456789e99',1,true))
+  eq(doc.negative,math.mininteger);assert(not J.decode('"'..string.char(255)..'"'))
+end)
+
+test('Notes scrolling reveals the caret, wheel scrolls only the band, and editing wins over polling', function()
+  local h,g,app=notes_app();local v=app.view;local E=dofile('inspector/notes_editor.lua')
+  h.a.notes='one\ntwo\nthree\nfour\nfive';h.clock=h.clock+.51;v:frame()
+  local body=v.hits['notes:body'];g.mouse_x=(body.x+4)*v.scale;g.mouse_y=(body.y+4)*v.scale
+  g.mouse_wheel=-120;v:frame();eq(v.notes.left.scroll,1);eq(v.fx_offset,0);eq(v.send_offset,0)
+  notes_click(v,g,'notes:body',4);for _=1,6 do notes_key(app,g,E.DOWN) end;notes_key(app,g,E.END)
+  assert(v.notes.left.scroll>=2);local row=v.notes.edit.editor:caret_row();assert(row<=v.notes.left.scroll+3)
+  notes_key(app,g,string.byte('!'));h.a.notes='external';h.clock=h.clock+1;app:frame()
+  assert(v.notes.edit.editor.text:find('!',1,true));notes_key(app,g,27);eq(v.notes.left.note.text,'external');eq(#h.undos,0)
+  app:stop()
+end)
+
+test('Notes output edits reach native project notes or the destination track and missing TK blocks show a notice', function()
+  local h,g,app=notes_app();local v=app.view;g.w=440;v:frame()
+  notes_click(v,g,'out:notes:body',4);notes_key(app,g,string.byte('M'));notes_key(app,g,13,4)
+  eq(h.project_notes,'Mproject');eq(h.a.notes,nil)
+  h.a.parent=h.b;v:frame();notes_click(v,g,'out:notes:body',4);notes_key(app,g,string.byte('P'));notes_key(app,g,13,4)
+  eq(h.b.notes,'P');eq(h.project_notes,'Mproject')
+  h.a.parent=nil;v.choice[h.a.guid]=h.b;v:frame();notes_click(v,g,'out:notes:body',4);notes_key(app,g,string.byte('S'));notes_key(app,g,13,4)
+  eq(h.b.notes,'SP');eq(#h.undos,3)
+  app:set_notes_source('tk');h.a.tk=TK_DOCUMENT;v:frame();notes_click(v,g,'notes:body',4);notes_key(app,g,string.byte('X'))
+  h.a.tk='{"version":1,"rev":8,"blocks":[{"id":"other","body":"safe"}]}'
+  local raw=h.a.tk;notes_key(app,g,13,4);eq(h.a.tk,raw);eq(#h.undos,3);assert(v.notice.text:find('block no longer exists',1,true))
+  app:stop()
+end)
+
+test('Notes selection changes commit a right-hand master edit even when its destination stays the same', function()
+  local h,g,app=notes_app();local v=app.view;g.w=440;v:frame()
+  notes_click(v,g,'out:notes:body',4);notes_key(app,g,string.byte('R'));h.selected=h.b;app:frame()
+  eq(h.project_notes,'Rproject');assert(not v.notes.edit);eq(#h.undos,1);app:stop()
+end)
+
+test('Notes only reserve the visible bands when sizing expanded Item Properties', function()
+  local h,g,v=notes_view({show_notes=true,output_strip=false,hide_item_props_empty=false,notes_collapsed=true,
+    sections={item=true,take=true,pitch=true,source=true}})
+  attach_items(h,{make_item('notes.wav')});g.w=440;v:frame();local top=v.top_h
+  v.notes.right.collapsed=true;v:frame();eq(v.top_h,top)
+  assert(v.top_h<=v.height-v.notes:height('left')-340)
+end)
+
+test('TK notes validate exact version/revision tokens and increment large revisions as integers', function()
+  local h,g,m=notes_host();local J=dofile('inspector/json.lua')
+  local target=m:output_snapshot(m:snapshot(),h.master)
+  for _,fields in ipairs({'"version":1.00000000000000001,"rev":1','"version":1,"rev":1.00000000000000001',
+    '"version":1,"rev":9223372036854775807','"version":1,"rev":1e100'}) do
+    h.project_tk='{'..fields..',"blocks":[{"id":"a","body":"old"}]}'
+    local raw=h.project_tk;local note=m:read_notes(target,'tk');assert(note.readonly,fields)
+    assert(not m:commit_notes(note,'new'));eq(h.project_tk,raw)
+  end
+  eq(#h.writes,0);eq(#h.undos,0)
+  for _,value in ipairs({'9007199254740992.0','9007199254740994.0','9223372036854775806.0','7.0','70e-1','9007199254740995.0','9007199254740999.0','90071992547409950e-1'}) do
+    h.project_tk='{"version":1.0,"rev":'..value..',"blocks":[{"id":"a","body":"old"}]}'
+    local note=m:read_notes(target,'tk');assert(not note.readonly,value);assert(m:commit_notes(note,'new'))
+    local doc=assert(J.decode(h.project_tk));eq(math.type(doc.rev),'integer')
+    local expected=({['9007199254740992.0']=9007199254740993,['9007199254740994.0']=9007199254740995,
+      ['9223372036854775806.0']=math.maxinteger,['7.0']=8,['70e-1']=8,
+      ['9007199254740995.0']=9007199254740996,['9007199254740999.0']=9007199254741000,
+      ['90071992547409950e-1']=9007199254740996})[value]
+    eq(doc.rev,expected);eq(doc.blocks[1].body,'new')
+  end
+end)
+
+test('Notes editor keeps the caret on the requested row at a soft-wrap boundary', function()
+  local E=dofile('inspector/notes_editor.lua')
+  local function count(s) return utf8.len(s) end
+  local e=E.new('abcdef');e:layout(3,count);e.caret=6
+  eq(e:caret_row(),2)
+  e:key(E.UP,0);eq(e:caret_row(),1)
+  e:key(E.DOWN,0);eq(e:caret_row(),2);eq(e.caret,6)
+  local wide=E.new('abcdefghi');wide:layout(3,count);wide.caret=9
+  wide:key(E.UP,0);eq(wide:caret_row(),2)
+  wide:key(E.UP,0);eq(wide:caret_row(),1)
+  local click=E.new('abcdef');click:click(3,0,3,count)
+  eq(click:caret_row(),1)
+  local hard=E.new('abc\ndef');hard:click(9,0,3,count)
+  eq(hard.caret,3);eq(hard:caret_row(),1)
+end)
+
+local function notes_selected(e)
+  local a,b=e:selection();return a and e.text:sub(a+1,b) or ''
+end
+
+test('Notes editor word-at-offset selects words, punctuation and space runs without splitting UTF-8', function()
+  local E=dofile('inspector/notes_editor.lua');local e=E.new('héllo,...   wörld 🎵')
+  for _,case in ipairs({{0,'héllo'},{#'hé','héllo'},{#'héllo',',...'},{#'héllo,.',',...'},
+    {#'héllo,...','   '},{#'héllo,... ','   '},{#'héllo,...   wö','wörld'},
+    {#'héllo,...   wörld ','🎵'},{#e.text,'🎵'}}) do
+    e.goal=7;e:select_word(case[1]);eq(notes_selected(e),case[2]);eq(e.goal,nil)
+    local a,b=e:selection();assert(utf8.len(e.text:sub(1,a)));assert(utf8.len(e.text:sub(1,b)))
+  end
+  local empty=E.new('');empty:select_word(0);eq(empty.caret,0);eq(notes_selected(empty),'')
+end)
+
+test('Notes editor paragraph-at-offset ignores soft wraps, excludes newlines and selects empty lines', function()
+  local E=dofile('inspector/notes_editor.lua');local e=E.new('first\nhéllo wörld 🎵 wraps across rows\n\nlast\n')
+  local paragraph='héllo wörld 🎵 wraps across rows'
+  e:layout(8,function(s) return utf8.len(s) end);assert(#e.rows>5)
+  for _,case in ipairs({{0,'first'},{#'first','first'},{#'first\nhéllo wörld ',paragraph},
+    {#'first\n'+#paragraph,paragraph},{#'first\n'+#paragraph+1,''}}) do
+    -- Offsets refer to hard lines, irrespective of the editor's visual rows.
+    e.goal=7;e:select_paragraph(case[1]);eq(notes_selected(e),case[2]);eq(e.goal,nil)
+  end
+  e:select_paragraph(#e.text-2);eq(notes_selected(e),'last')
+  e:select_paragraph(#e.text);eq(notes_selected(e),'');eq(e.caret,#e.text)
+  local empty=E.new('');empty:select_paragraph(0);eq(empty.caret,0);eq(notes_selected(empty),'')
+end)
+
+test('Notes editor Shift arrows extend, shrink and collapse selections', function()
+  local E=dofile('inspector/notes_editor.lua');local e=E.new('abc\ndef')
+  e.caret=1;e:key(E.RIGHT,8);eq(e.anchor,1);eq(e.caret,2);eq(notes_selected(e),'b')
+  e:key(E.LEFT,8);eq(e.anchor,1);eq(e.caret,1);eq(notes_selected(e),'')
+  e:key(E.LEFT,8);eq(notes_selected(e),'a');e:key(E.RIGHT,0);eq(e.caret,1);eq(e.anchor,nil)
+  e:key(E.RIGHT,8);e:key(E.LEFT,0);eq(e.caret,1);eq(e.anchor,nil)
+  e:key(E.DOWN,8);eq(notes_selected(e),'bc\nd');e:key(E.UP,8);eq(e.caret,1);eq(e.anchor,1)
+  e:key(E.DOWN,8);e:key(E.UP,0);eq(e.caret,1);eq(e.anchor,nil)
+  e:key(E.END,8);eq(notes_selected(e),'bc');e:key(E.HOME,8);eq(notes_selected(e),'a')
+  e:key(E.END,0);eq(e.caret,3);eq(e.anchor,nil)
+end)
+
+test('Notes editor word navigation skips punctuation, spaces and newlines without splitting UTF-8', function()
+  local E=dofile('inspector/notes_editor.lua')
+  for _,mac in ipairs({true,false}) do
+    local cap=mac and 16 or 4;local e=E.new('héllo,  wörld\n🎵 x',mac)
+    local ends={#'héllo',#'héllo,  wörld',#'héllo,  wörld\n🎵',#e.text}
+    for _,pos in ipairs(ends) do e:key(E.RIGHT,cap);eq(e.caret,pos) end
+    e:key(E.RIGHT,cap);eq(e.caret,#e.text)
+    for _,pos in ipairs({#'héllo,  wörld\n🎵 ',#'héllo,  wörld\n',#'héllo,  ',0}) do
+      e:key(E.LEFT,cap);eq(e.caret,pos)
+    end
+    e:key(E.LEFT,cap);eq(e.caret,0)
+    e:key(E.RIGHT,cap|8);eq(notes_selected(e),'héllo')
+    e:key(E.RIGHT,cap|8);eq(notes_selected(e),'héllo,  wörld')
+    e:key(E.LEFT,cap|8);eq(notes_selected(e),'héllo,  ')
+    e:key(E.LEFT,cap|8);eq(notes_selected(e),'');eq(e.anchor,0)
+    local plain=E.new('one two',mac);plain.caret=7
+    plain:key(E.LEFT,mac and 4 or 16);eq(plain.caret,mac and 0 or 7)
+  end
+end)
+
+test('Notes editor Home End and macOS Command arrows use visual rows and document bounds', function()
+  local E=dofile('inspector/notes_editor.lua');local function count(s) return utf8.len(s) end
+  for _,mac in ipairs({true,false}) do
+    local e=E.new('abédefghi',mac);e:layout(3,count);e.caret=#'abéd'
+    local start,finish=mac and E.LEFT or E.HOME,mac and E.RIGHT or E.END;local cap=mac and 4 or 0
+    e:key(start,cap|8);eq(e.caret,#'abé');eq(e:caret_row(),2);eq(notes_selected(e),'d')
+    e:key(finish,cap|8);eq(e.caret,#'abéde');eq(e:caret_row(),2);eq(notes_selected(e),'e')
+    e:key(start,cap);eq(e.caret,#'abé');eq(e.anchor,nil)
+    e:key(E.END,0);eq(e.caret,#'abéde');eq(e:caret_row(),2)
+    e:key(E.HOME,0);eq(e.caret,#'abé');eq(e:caret_row(),2)
+    -- First soft row ends before its shared boundary, not at the next row's start.
+    e.caret=0;e:key(E.END,0);eq(e.caret,#'ab');eq(e:caret_row(),1)
+  end
+  local e=E.new('one\ntwo\nthree',true);e.caret=5
+  e:key(E.UP,4|8);eq(e.caret,0);eq(notes_selected(e),'one\nt')
+  e:key(E.DOWN,4|8);eq(e.caret,#e.text);eq(notes_selected(e),'wo\nthree')
+  e:key(E.UP,4);eq(e.caret,0);eq(e.anchor,nil)
+  e:key(E.DOWN,4);eq(e.caret,#e.text);eq(e.anchor,nil)
+end)
+
+test('Notes editor typing, paste and Enter replace a selection; Delete and Backspace remove it', function()
+  local E=dofile('inspector/notes_editor.lua')
+  for _,key in ipairs({string.byte('X'),13,22,8,E.DELETE,127}) do
+    local e=E.new('aé🎵z');e.anchor=1;e.caret=#'aé🎵'
+    e:key(key,0,function() return 'p\r\nq' end)
+    local replacement=key==string.byte('X') and 'X' or key==13 and '\n' or key==22 and 'p\nq' or ''
+    eq(e.text,'a'..replacement..'z');eq(e.caret,1+#replacement);eq(e.anchor,nil)
+    -- Reverse selections use the same replacement range.
+    e=E.new('aé🎵z');e.anchor=#'aé🎵';e.caret=1;e:insert('R');eq(e.text,'aRz');eq(e.caret,2);eq(e.anchor,nil)
+  end
+  local e=E.new('abc');e.anchor=0;e.caret=2;e:insert('\255');eq(e.text,'abc');eq(notes_selected(e),'ab')
+end)
+
+test('Notes editor word-delete and macOS row-delete preserve UTF-8 and visual boundaries', function()
+  local E=dofile('inspector/notes_editor.lua')
+  for _,mac in ipairs({true,false}) do
+    local e=E.new('héllo,  wörld\n🎵 x',mac);e.caret=#e.text;local cap=mac and 16 or 4
+    for _,text in ipairs({'héllo,  wörld\n🎵 ','héllo,  wörld\n','héllo,  ',''}) do
+      e:key(8,cap);eq(e.text,text);eq(e.caret,#text)
+    end
+    e:key(8,cap);eq(e.text,'')
+    e=E.new('ab\ncd',mac);e.anchor=1;e.caret=4;e:key(8,cap);eq(e.text,'ad');eq(e.caret,1)
+  end
+  local e=E.new('abédefghi',true);e:layout(3,function(s) return utf8.len(s) end);e.caret=#'abéde'
+  e:key(8,4);eq(e.text,'abéfghi');eq(e.caret,#'abé');eq(e.anchor,nil)
+  local e2=E.new('ab\ncd',true);e2.caret=4;e2:key(8,4);eq(e2.text,'ab\nd');eq(e2.caret,3)
+end)
+
+test('Notes editor select-all copy cut and unsupported modifiers never insert control characters', function()
+  local E=dofile('inspector/notes_editor.lua')
+  for _,mac in ipairs({true,false}) do
+    for _,keys in ipairs({{1,3,24},{65,67,88},{97,99,120}}) do
+      local e=E.new('héllo\n🎵',mac);local copied={}
+      local function put(...) eq(select('#',...),1);copied[#copied+1]=...;return true end
+      e:key(keys[1],4);eq(notes_selected(e),e.text);eq(e.anchor,0);eq(e.caret,#e.text)
+      e:key(keys[2],4,nil,put);eq(copied[1],e.text);eq(notes_selected(e),e.text)
+      e:key(keys[3],4,nil,put);eq(copied[2],'héllo\n🎵');eq(e.text,'');eq(e.caret,0);eq(e.anchor,nil)
+      e:key(keys[2],4,nil,put);eq(#copied,2)
+    end
+  end
+  local e=E.new('abc',true);e:key(1,4)
+  e:key(24,4);eq(e.text,'abc');eq(notes_selected(e),'abc')
+  e:key(24,4,nil,function() return false end);eq(e.text,'abc');eq(notes_selected(e),'abc')
+  for _,cap in ipairs({4,16,32,4|16,4|32}) do
+    for _,key in ipairs({2,26,257,282,string.byte('q'),0x7501F3B5,13}) do
+      if key~=13 or (cap&(4|32))==0 then e:key(key,cap);eq(e.text,'abc');eq(notes_selected(e),'abc') end
+    end
+  end
+  eq(e:key(27,8),'cancel');eq(e:key(13,4),'commit');eq(e:key(13,32),'commit');eq(e:key(10,0),'commit')
+end)
+
+local function notes_pointer(app,g,x,row,cap)
+  local v=app.view;local b=assert(v.notes.left.body)
+  g.mouse_x=(b.x+4+x*10/v.scale)*v.scale;g.mouse_y=(b.y+4+row*14+3)*v.scale;g.mouse_cap=cap
+  assert(app:frame())
+end
+
+test('Notes app double-click starts editing and selects the word under either half of a glyph without writing', function()
+  local h,g,app=notes_app();local v=app.view
+  h.a.notes='one two';h.clock=h.clock+.51;app:frame();assert(not v.notes.edit)
+  notes_pointer(app,g,2.8,0,1);notes_pointer(app,g,2.8,0,0)
+  local edit=assert(v.notes.edit);eq(edit.editor.caret,3);eq(notes_selected(edit.editor),'')
+  h.clock=h.clock+.15
+  notes_pointer(app,g,2.6,0,1);notes_pointer(app,g,2.6,0,0)
+  eq(v.notes.edit,edit);eq(notes_selected(edit.editor),'one');eq(#h.writes,0);eq(#h.undos,0)
+  notes_key(app,g,27);app:stop();eq(h.a.notes,'one two');eq(#h.writes,0);eq(#h.undos,0)
+end)
+
+test('Notes app triple-click selects the whole wrapped hard line; fourth click is a plain caret', function()
+  local h,g,app=notes_app();local v=app.view
+  local paragraph='one two three four five six seven eight nine ten eleven twelve'
+  h.a.notes='before\n'..paragraph..'\nafter';h.clock=h.clock+.51;app:frame()
+  local display=v.notes.left.display;assert(#display.rows>4)
+  for count=1,3 do
+    notes_pointer(app,g,1,2,1);notes_pointer(app,g,1,2,0);h.clock=h.clock+.1
+    if count==2 then assert(notes_selected(v.notes.edit.editor)~='') end
+  end
+  local e=v.notes.edit.editor;eq(notes_selected(e),paragraph);eq(#h.writes,0);eq(#h.undos,0)
+  -- The selection's caret may reveal another visual row, but the fourth press still resets the count.
+  notes_pointer(app,g,1,2,1);notes_pointer(app,g,1,2,0);eq(e.anchor,nil)
+  notes_key(app,g,27);app:stop();eq(#h.writes,0);eq(#h.undos,0)
+end)
+
+test('Notes app click count uses consecutive press time and point distance, then restarts after three', function()
+  for _,case in ipairs({{.39,.3,true},{.41,0,false},{.1,.5,false}}) do
+    local h,g,app=notes_app();local v=app.view
+    h.a.notes='one two';h.clock=h.clock+.51;app:frame()
+    notes_pointer(app,g,1,0,1);notes_pointer(app,g,1,0,0)
+    h.clock=h.clock+case[1]
+    notes_pointer(app,g,1+case[2],0,1);notes_pointer(app,g,1+case[2],0,0)
+    local e=v.notes.edit.editor
+    eq(notes_selected(e),case[3] and 'one' or '');if not case[3] then eq(e.anchor,nil) end
+    -- A nearby next press counts from the most recent press, not the original one.
+    h.clock=h.clock+.1
+    notes_pointer(app,g,1+case[2],0,1);notes_pointer(app,g,1+case[2],0,0)
+    eq(notes_selected(e),case[3] and 'one two' or 'one')
+    eq(#h.writes,0);eq(#h.undos,0);notes_key(app,g,27);app:stop()
+  end
+  local h,g,app=notes_app();local v=app.view
+  h.a.notes='one two';h.clock=h.clock+.51;app:frame()
+  for _,expected in ipairs({'','one','one two','','one'}) do
+    notes_pointer(app,g,1,0,1);notes_pointer(app,g,1,0,0)
+    eq(notes_selected(v.notes.edit.editor),expected);h.clock=h.clock+.1
+  end
+  notes_key(app,g,27);app:stop();eq(#h.writes,0);eq(#h.undos,0)
+end)
+
+test('Notes app double-click selects punctuation, multiple spaces and UTF-8 runs', function()
+  for _,case in ipairs({{2.8,'héllo'},{6.8,',...'},{11.8,'   '},{16.8,'wörld'},{22,'🎵'}}) do
+    local h,g,app=notes_app();local v=app.view;g.w=600
+    h.a.notes='héllo,...   wörld 🎵';h.clock=h.clock+.51;app:frame()
+    for _=1,2 do
+      notes_pointer(app,g,case[1],0,1);notes_pointer(app,g,case[1],0,0);h.clock=h.clock+.1
+    end
+    eq(notes_selected(v.notes.edit.editor),case[2]);eq(#h.writes,0);eq(#h.undos,0)
+    notes_key(app,g,27);app:stop()
+  end
+end)
+
+test('Notes app multi-click never commits a dirty draft and Shift click keeps its anchor', function()
+  local h,g,app=notes_app();local v=app.view
+  h.a.notes='one two';h.clock=h.clock+.51;app:frame()
+  notes_pointer(app,g,0,0,1);notes_pointer(app,g,0,0,0);notes_key(app,g,string.byte('X'))
+  for _=1,2 do
+    notes_pointer(app,g,1,0,1);notes_pointer(app,g,1,0,0);h.clock=h.clock+.1
+  end
+  local e=v.notes.edit.editor;eq(notes_selected(e),'Xone');eq(e.anchor,0)
+  notes_pointer(app,g,1.5,0,9);notes_pointer(app,g,1.5,0,8)
+  eq(e.anchor,0);eq(e.caret,2);eq(notes_selected(e),'Xo')
+  eq(h.a.notes,'one two');eq(#h.writes,0);eq(#h.undos,0)
+  notes_key(app,g,27);app:stop()
+end)
+
+test('Notes app double-click drag extends characters from the press without writes or Undo', function()
+  local h,g,app=notes_app();local v=app.view
+  h.a.notes='one two';h.clock=h.clock+.51;app:frame()
+  notes_pointer(app,g,1,0,1);notes_pointer(app,g,1,0,0);h.clock=h.clock+.1
+  notes_pointer(app,g,1,0,1);eq(notes_selected(v.notes.edit.editor),'one')
+  notes_pointer(app,g,5,0,1);notes_pointer(app,g,5,0,0)
+  eq(notes_selected(v.notes.edit.editor),'ne t');eq(#h.writes,0);eq(#h.undos,0)
+  notes_key(app,g,27);app:stop()
+end)
+
+test('Notes app triple-click keeps a long wrapped word under the pointer and selects its hard line', function()
+  local h,g,app=notes_app();local v=app.view
+  local paragraph=string.rep('a',180)
+  h.a.notes=paragraph..'\nafter';h.clock=h.clock+.51;app:frame()
+  for _=1,3 do
+    notes_pointer(app,g,1,0,1);notes_pointer(app,g,1,0,0);h.clock=h.clock+.1
+    eq(v.notes.left.scroll,0)
+  end
+  eq(notes_selected(v.notes.edit.editor),paragraph);eq(#h.writes,0);eq(#h.undos,0)
+  notes_key(app,g,27);app:stop()
+end)
+
+test('Notes app drag selects across rows, draws row highlights and never commits on drag or release', function()
+  local h,g,app=notes_app();local v=app.view
+  h.a.notes='abc\ndef\nghi\njkl\nmno';h.clock=h.clock+.51;app:frame()
+  notes_pointer(app,g,1,0,1);local e=v.notes.edit.editor;eq(e.caret,1)
+  local rect=v.rect;local highlights={}
+  v.rect=function(self,x,y,w,height,color)
+    if color[4] and color[4]<255 and height==14 then highlights[#highlights+1]={x=x,y=y,w=w,h=height} end
+    return rect(self,x,y,w,height,color)
+  end
+  notes_pointer(app,g,2,1,1);eq(notes_selected(e),'bc\nde');assert(v.notes.edit);eq(#h.writes,0)
+  eq(#highlights,2);eq(highlights[1].w,20/v.scale);eq(highlights[2].w,20/v.scale)
+  notes_pointer(app,g,2,1,0);eq(notes_selected(e),'bc\nde');eq(#h.undos,0)
+  -- Shift-click keeps the press/selection anchor; plain click clears it.
+  notes_pointer(app,g,3,2,9);notes_pointer(app,g,3,2,8);eq(e.anchor,1);eq(notes_selected(e),'bc\ndef\nghi')
+  notes_pointer(app,g,1,1,1);notes_pointer(app,g,1,1,0);eq(e.caret,5);eq(e.anchor,nil)
+  -- Held frames outside the band scroll down, then back up, without outside-click commit.
+  notes_pointer(app,g,1,0,1);local drag=v.notes.edit.editor
+  notes_pointer(app,g,2,4,1);eq(v.notes.left.scroll,1);eq(drag.caret,14)
+  notes_pointer(app,g,3,4,1);eq(v.notes.left.scroll,2);eq(drag.caret,#drag.text)
+  notes_pointer(app,g,0,-1,1);eq(v.notes.left.scroll,1);eq(drag.caret,4)
+  notes_pointer(app,g,0,-1,1);eq(v.notes.left.scroll,0);eq(drag.caret,0)
+  notes_pointer(app,g,0,-1,0);assert(v.notes.edit);eq(#h.undos,0);eq(#h.writes,0)
+  notes_key(app,g,27);app:stop()
+end)
+
+test('Notes app Shift click starts at the existing caret and copy cut guard optional clipboard APIs', function()
+  local h,g,app=notes_app();local v=app.view;h.a.notes='abc def';h.clock=h.clock+.51;app:frame()
+  notes_pointer(app,g,1,0,1);notes_pointer(app,g,1,0,0)
+  notes_pointer(app,g,3,0,9);notes_pointer(app,g,3,0,8);eq(notes_selected(v.notes.edit.editor),'bc')
+  local copied={};h.CF_SetClipboard=function(...) eq(select('#',...),1);copied[#copied+1]=... end
+  notes_key(app,g,3,4);eq(copied[1],'bc');eq(notes_selected(v.notes.edit.editor),'bc')
+  notes_key(app,g,24,4);eq(copied[2],'bc');eq(v.notes.edit.editor.text,'a def');eq(#h.writes,0)
+  notes_key(app,g,1,4);local text=v.notes.edit.editor.text
+  h.CF_SetClipboard=nil;notes_key(app,g,24,4);eq(v.notes.edit.editor.text,text)
+  h.CF_SetClipboard=function() error('clipboard unavailable') end;notes_key(app,g,24,4);eq(v.notes.edit.editor.text,text)
+  h.CF_SetClipboard=function() error('must not call absent API') end
+  h.APIExists=function(name) return name~='CF_SetClipboard' end
+  notes_key(app,g,24,4);eq(v.notes.edit.editor.text,text)
+  notes_key(app,g,27);app:stop();eq(h.a.notes,'abc def');eq(#h.undos,0)
+end)
+
+test('Notes app failed paste preserves selection and platform detection drives modifier navigation', function()
+  local E=dofile('inspector/notes_editor.lua')
+  for _,os in ipairs({'OSX64','macOS-arm64','Win64','Linux'}) do
+    local h,g,app=notes_app();h.GetOS=function() return os end
+    h.a.notes='one two';h.clock=h.clock+.51;app:frame()
+    notes_pointer(app,g,0,0,1);notes_pointer(app,g,0,0,0)
+    local e=app.view.notes.edit.editor;eq(e.mac,os=='OSX64' or os=='macOS-arm64')
+    notes_key(app,g,E.RIGHT,e.mac and 16 or 4);eq(e.caret,3)
+    notes_key(app,g,1,4);h.CF_GetClipboard=function() error('clipboard unavailable') end
+    notes_key(app,g,22,4);eq(e.text,'one two');eq(notes_selected(e),'one two')
+    notes_key(app,g,27);app:stop();eq(#h.writes,0)
+  end
+end)
+
+test('Notes editor macOS modified Home End aliases match arrow navigation', function()
+  local E=dofile('inspector/notes_editor.lua');local e=E.new('one two three',true)
+  e:key(E.END,16|8);eq(notes_selected(e),'one')
+  e:key(E.END,16|8);eq(notes_selected(e),'one two')
+  e:key(E.HOME,16|8);eq(notes_selected(e),'one ')
+  e:key(E.HOME,4);eq(e.caret,0);eq(e.anchor,nil)
+  e:key(E.END,4);eq(e.caret,#e.text)
+  e.anchor=4;e.caret=7;e:key(E.LEFT,4);eq(e.caret,0);eq(e.anchor,nil)
+  e.anchor=7;e.caret=4;e:key(E.RIGHT,4);eq(e.caret,#e.text);eq(e.anchor,nil)
+end)
+
+test('Notes editor modified arrows navigate rather than merely collapsing an active selection', function()
+  local E=dofile('inspector/notes_editor.lua')
+  for _,case in ipairs({{true,16},{true,4},{false,4}}) do
+    local e=E.new('one two three',case[1]);e.anchor=0;e.caret=7
+    e:key(E.RIGHT,case[2]);eq(e.caret,#e.text);eq(e.anchor,nil)
+    e.anchor=#e.text;e.caret=4;e:key(E.LEFT,case[2]);eq(e.caret,0);eq(e.anchor,nil)
   end
 end)
 

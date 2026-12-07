@@ -1522,4 +1522,5 @@ function M:handle_wheel(mx, my, wheel)
   return true
 end
 
+M.palette = palette -- shared compact panel colours for the Notes bands
 return M

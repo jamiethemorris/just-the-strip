@@ -56,6 +56,23 @@ At the top of the inspector (when the window is wide enough for two strips), REA
 
 Click any section header to expand or collapse it. Open/closed choices are remembered.
 
+## Notes
+
+A collapsible **Notes** band sits below each strip, including in a single-strip window. The left band shows the inspected track's notes; the right band shows the output track's own notes (parent folder or send destination). A master strip shows project notes. Open bands show about three wrapped lines; use the mouse wheel for longer notes. Each band's disclosure state is remembered. **Show notes** in the options menu is on by default; turning it off restores the original strip space.
+
+Choose **Notes source** in the options menu:
+
+- **SWS** (default): SWS track notes and REAPER's native project notes. Track notes need the SWS extension; without it, the track band is read-only, but project notes still work.
+- **TK Notes and Workbench**: TouristKiller's current shared notes format, used by TK Notes, TK Workbench and TK Workbench 2. The header's block counter and arrows switch between blocks; create or delete blocks in TK. Just the Strip edits only the displayed block's plain body text, preserving other blocks, formatting and attachments. Unsupported or invalid documents stay read-only.
+
+SWS and TK notes are separate stores; switching sources does not copy notes between them. Click the text to edit in place. Enter adds a line; Backspace, Delete, arrows and Home/End move or edit without splitting UTF-8 characters. Cmd/Ctrl+V pastes when SWS clipboard support is available. Click outside or press Cmd/Ctrl+Enter to save; Escape cancels without closing Just the Strip. A selection change saves to the original track if it still exists; stale targets are refused. External changes refresh while you are not editing.
+
+Double-click selects a word (or a punctuation/whitespace run); triple-click selects the whole paragraph between newlines, even across wrapped rows.
+
+Drag, Shift-click or Shift+arrows/Home/End to select text; on macOS, Option+Left/Right jumps by word, Cmd+Left/Right by visual row, Cmd+Up/Down to the note boundaries, and Shift extends these moves. Option+Backspace deletes the previous word, Cmd+Backspace deletes to the visual row start, and Cmd+A/C/X selects all/copies/cuts (copy/cut need SWS clipboard support); other platforms use Ctrl for word navigation, word deletion and A/C/X, with Home/End for visual rows, and are unverified live.
+
+Notes have been tried in REAPER on macOS. The Windows and Linux key handling is covered by offline tests only.
+
 ## Output strip
 
 When the window is wide enough for two strips, a second full strip appears on the right showing where the selected track is routed:

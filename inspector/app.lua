@@ -38,6 +38,9 @@ end
 function M:stop(status)
   if self.closed then return end
   self.closed=true
+  local notes_ok,notes_result,notes_error=true,true,nil
+  if self.view and self.view.notes then notes_ok,notes_result,notes_error=pcall(self.view.notes.finish,self.view.notes,true) end
+  if not notes_ok or notes_result==false then status='error' end
   -- Undo notification failure must not prevent the other shutdown owners from being released.
   local undo_ok,undo_error=true,nil
   if self.view then undo_ok,undo_error=pcall(self.view.clear_drag,self.view) end
@@ -57,6 +60,11 @@ function M:stop(status)
   if self.view and self.view.clear_tooltip then self.view:clear_tooltip() end
   if self.view and self.view.bitmaps then self.view.bitmaps:clear() end
   self.g.quit()
+  if not notes_ok or notes_result==false then
+    local message='Could not finalize notes: '..tostring(notes_ok and notes_error or notes_result)
+    self:put('error',message)
+    if self.r.ShowConsoleMsg then self.r.ShowConsoleMsg('Just the Strip: '..message..'\n') end
+  end
   if not undo_ok then
     local message='Could not finalize drag undo: '..tostring(undo_error)
     self:put('error',message)
@@ -130,7 +138,7 @@ function M:menu()
     or (model.custom_fx_browser_path or ''):match('([^/\\]+)$')) or ''
   name=name:gsub('[|<>!#%c]','/') -- action names are text, not gfx menu syntax
   local picker='Choose browser action...'..(name~='' and ' ('..name..')' or '')
-  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock Just the Strip|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..(model.custom_fx_browser and '!' or '')..'Use custom FX browser|'..picker..'|'..(model.custom_fx_browser_toggle and '!' or '')..'Use script toggle as running/closed (optional)|'..(keep and '!' or '')..'Show last selected track when none is selected|'..(esc and '!' or '')..'Escape closes Just the Strip|'..(model.gang and '!' or '')..'Edit all selected tracks together|Close Just the Strip')
+  local choice=self.g.showmenu(((d&1)~=0 and '!' or '')..'Dock Just the Strip|'..(out and '!' or '')..'Show output strip|'..(show_ip and '!' or '')..'Show item properties|'..(hide_ip and '!' or '')..'Hide item properties when nothing selected||Load theme...|'..(self.following and '!' or '').."Follow REAPER's theme|"..(full and '!' or '')..'Try full theme artwork (experimental)|'..(smart and '!' or '')..'Use FTC Smart-freeze|'..(model.custom_fx_browser and '!' or '')..'Use custom FX browser|'..picker..'|'..(model.custom_fx_browser_toggle and '!' or '')..'Use script toggle as running/closed (optional)|'..(keep and '!' or '')..'Show last selected track when none is selected|'..(esc and '!' or '')..'Escape closes Just the Strip|'..(model.gang and '!' or '')..'Edit all selected tracks together|Close Just the Strip||'..(self.view.options.show_notes~=false and '!' or '')..'Show notes|>Notes source|'..(self.view.options.notes_source~='tk' and '!' or '')..'SWS|<'..(self.view.options.notes_source=='tk' and '!' or '')..'TK Notes and Workbench')
   if choice==1 then
     local nextdock=(d&1)~=0 and (d&(~1)) or (d|1)
     self.g.dock(nextdock);self:put('dock',nextdock,true);self.view:clear_drag()
@@ -151,7 +159,19 @@ function M:menu()
   elseif choice==12 then self:set_keep_last_track(not keep)
   elseif choice==13 then self:set_escape_closes(not esc)
   elseif choice==14 then self:set_gang(not model.gang)
-  elseif choice==15 then self:stop() end
+  elseif choice==15 then self:stop()
+  elseif choice==16 then self:set_show_notes(self.view.options.show_notes==false)
+  elseif choice==17 then self:set_notes_source('sws')
+  elseif choice==18 then self:set_notes_source('tk') end
+end
+function M:set_show_notes(on)
+  self.view.notes:finish(true)
+  self.view.options.show_notes=on==true;self:put('show_notes',on and '1' or '0',true)
+end
+function M:set_notes_source(source)
+  if source~='sws' and source~='tk' then return end
+  self.view.notes:finish(true)
+  self.view.options.notes_source=source;self:put('notes_source',source,true)
 end
 function M:set_output(on)
   self.view.options.output_strip=on;self:put('output_strip',on and '1' or '0',true)
@@ -279,6 +299,9 @@ function M:start()
     load_theme=function() self:choose_theme() end,menu=function() self:menu() end,status=err or '',
     output_strip=self:get('output_strip')~='0',set_output=function(on) self:set_output(on) end,
     show_item_props=self:get('show_item_props')~='0',
+    show_notes=self:get('show_notes')~='0',notes_source=self:get('notes_source')=='tk' and 'tk' or 'sws',
+    notes_collapsed=self:get('notes_collapsed')=='1',notes_out_collapsed=self:get('notes_out_collapsed')=='1',
+    on_notes_collapse=function(side,on) self:put(side=='right' and 'notes_out_collapsed' or 'notes_collapsed',on and '1' or '0',true) end,
     hide_item_props_empty=self:get('hide_item_props_empty')=='1',
     sections={
       item=self:get('item_sec_item')=='1',
@@ -304,7 +327,8 @@ function M:frame()
     self:live_params()
   end
   local key=self.g.getchar()
-  if key<0 or (key==27 and self.escape_closes) or self:get('stop')==self.owner then self:stop();return false end
+  local consumed=key>=0 and self.view.notes:key(key,self.g.mouse_cap or 0)
+  if key<0 or (key==27 and self.escape_closes and not consumed) or self:get('stop')==self.owner then self:stop();return false end
   self:poll_browser_picker()
   self.view:frame();self.frames=self.frames+1
   if not self.closed then self:receipt('running') end

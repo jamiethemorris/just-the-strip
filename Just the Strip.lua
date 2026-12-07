@@ -6,6 +6,10 @@
 --   inspector/bitmaps.lua
 --   inspector/item_model.lua
 --   inspector/item_view.lua
+--   inspector/json.lua
+--   inspector/notes_editor.lua
+--   inspector/notes_store.lua
+--   inspector/notes_view.lua
 --   inspector/model.lua
 --   inspector/theme.lua
 --   inspector/unzip.lua
