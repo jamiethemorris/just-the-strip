@@ -6767,6 +6767,55 @@ test('startup write falls back to writing in place where rename cannot replace a
   app:stop()
 end)
 
+test('multichannel audio input: label, menu and selection follow track channel count', function()
+  local fake=dofile('tests/synthetic.lua');local h,g=fake.host(),fake.gfx()
+  local names={[0]='Front Mic',[1]='Guitar 1',[2]='Guitar 2',[3]='SPDIF L',[4]='SPDIF R',[5]='Line 1',
+    [6]='Optical 1',[7]='Optical 2',[8]='Optical 3',[9]='Optical 4',[10]='Optical 5',[11]='Optical 6'}
+  local num_inputs=12
+  h.GetNumAudioInputs=function() return num_inputs end
+  h.GetInputChannelName=function(i) return names[i] or '' end
+  local Theme=dofile('inspector/theme.lua');local m=dofile('inspector/model.lua').new(h)
+  local v=strip_view().new(h,g,m,assert(Theme.resolve(REAPERTIPS)))
+
+  -- Label decoding: multichannel bit 2048 takes precedence over stereo bit 1024 and handles missing nchan safely.
+  eq(v:input_label(2048+6,6),'Optical 1..Optical 6 [6 chan]')
+  eq(v:input_label(2048+1024+6,6),'Optical 1..Optical 6 [6 chan]')
+  eq(v:input_label(2048+6),'Optical 1..')
+  eq(v:input_label(2048+6,0),'Optical 1..')
+  eq(v:input_label(2048+12,4),'Input 13..Input 16 [4 chan]')
+
+  -- Default 2-channel track omits any multichannel submenu.
+  h.a.values.I_NCHAN=2;h.a.values.I_RECINPUT=0
+  local s=m:snapshot();eq(s.I_NCHAN,2)
+  v:input_menu(s)
+  local menu2=g.menus[#g.menus]
+  assert(menu2:find('>Input: Mono|',1,true));assert(menu2:find('>Input: Stereo|',1,true))
+  eq(menu2:find('channel|',1,true),nil)
+
+  -- 6-channel track shows Input: 6 channel with checked active entry and writes 2048+i on pick.
+  h.a.values.I_NCHAN=6;h.a.values.I_RECINPUT=2048+6
+  s=m:snapshot();eq(s.I_NCHAN,6)
+  -- Index math: None(1), Mono(12 -> 2..13), Stereo(11 -> 14..24), Multi(7 -> 25..31). Pick first multi item (25 -> 2048+0).
+  g.menu=25;v:input_menu(s)
+  local menu6=g.menus[#g.menus]
+  assert(menu6:find('>Input: 6 channel|Front Mic..Line 1 [6 chan]|',1,true),menu6)
+  assert(menu6:find('<!Optical 1..Optical 6 [6 chan]|',1,true),menu6)
+  eq(h.a.values.I_RECINPUT,2048);eq(h.open,0);eq(#h.undos,1)
+
+  -- When hardware has fewer inputs than track channels, omit the empty multichannel submenu.
+  num_inputs=4;g.menu=0;v:input_menu(s)
+  eq(g.menus[#g.menus]:find('Input: 6 channel',1,true),nil)
+
+  -- Strip rendering passes s.I_NCHAN to input_label instead of falling back to the mono start channel.
+  num_inputs=12;h.a.values.I_RECINPUT=2048+6
+  g.calls={};g.w=244;g.h=1400;v:frame()
+  local saw_multi=false
+  for _,c in ipairs(g.calls) do
+    if c[1]=='drawstr' and type(c[2])=='string' and c[2]:find('Optical 1..',1,true) then saw_multi=true;break end
+  end
+  assert(saw_multi,'strip drew multichannel label')
+end)
+
 for _, t in ipairs(tests) do
   local ok, err = xpcall(t[2], debug.traceback)
   if ok then passed = passed + 1; print('PASS '..t[1]) else print('FAIL '..t[1]..'\n'..err) end

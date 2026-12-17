@@ -115,7 +115,7 @@ function M:read(p,t,guid)
   s.master=r.GetMasterTrack~=nil and r.GetMasterTrack(p)==t
   s.parent=not s.master and r.GetParentTrack and r.GetParentTrack(t) or nil
   for _,k in ipairs({'D_VOL','D_PAN','D_WIDTH','D_DUALPANL','D_DUALPANR','D_PANLAW','B_MUTE','I_SOLO','B_PHASE','I_RECARM','I_RECMON','IP_TRACKNUMBER','I_RECINPUT',
-    'I_PANMODE','I_AUTOMODE','I_FXEN','I_RECMODE','B_MAINSEND','I_MIDIHWOUT','B_SOLO_DEFEAT','I_RECMONITEMS'}) do
+    'I_NCHAN','I_PANMODE','I_AUTOMODE','I_FXEN','I_RECMODE','B_MAINSEND','I_MIDIHWOUT','B_SOLO_DEFEAT','I_RECMONITEMS'}) do
     s[k]=r.GetMediaTrackInfo_Value(t,k)
   end
   local empty_slots,empty_avail=self:fx_empty_slots_state()

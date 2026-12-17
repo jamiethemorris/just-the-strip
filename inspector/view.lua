@@ -481,7 +481,7 @@ function M:menu(items)
   if fn then fn() end
 end
 function M:note(text) self.root.notice={text=text,until_time=self.r.time_precise()+4} end
-function M:input_label(v)
+function M:input_label(v,nchan)
   local r=self.r;v=math.floor(v)
   if v<0 then return 'None' end
   if v>=4096 then
@@ -498,6 +498,10 @@ function M:input_label(v)
     if name and name~='' then known[n]=name end
     return known[n] or ('Input '..(n+1))
   end
+  if (v&2048)~=0 then
+    local c=nchan and math.floor(nchan) or 0
+    return c>=2 and (ch(i)..'..'..ch(i+c-1)..' ['..c..' chan]') or (ch(i)..'..')
+  end
   return (v&1024)~=0 and (ch(i)..' / '..ch(i+1)) or ch(i)
 end
 function M:input_menu(s)
@@ -505,12 +509,17 @@ function M:input_menu(s)
   local function pick(v) return function() self.model:set(s,'I_RECINPUT',v) end end
   local function item(text,v) return {text,pick(v),checked=cur==v} end
   local items={item('None',-1),{''}}
-  local n=math.min(r.GetNumAudioInputs and r.GetNumAudioInputs() or 0,64)
-  local mono,stereo={},{}
+  local n=math.min(r.GetNumAudioInputs and r.GetNumAudioInputs() or 0,128)
+  local mono,stereo,multi={},{},{}
   for i=0,n-1 do mono[#mono+1]=item(self:input_label(i),i) end
   for i=0,n-2 do stereo[#stereo+1]=item(self:input_label(1024+i),1024+i) end
+  local nchan=math.floor(s.I_NCHAN or 0)
+  if nchan>2 then
+    for i=0,n-nchan do multi[#multi+1]=item(self:input_label(2048+i,nchan),2048+i) end
+  end
   if #mono>0 then items[#items+1]={'Input: Mono',sub=mono} end
   if #stereo>0 then items[#items+1]={'Input: Stereo',sub=stereo} end
+  if #multi>0 then items[#items+1]={'Input: '..nchan..' channel',sub=multi} end
   local midi={item('All MIDI inputs: All channels',4096+(63<<5)),item('Virtual MIDI keyboard: All channels',4096+(62<<5))}
   for d=0,(r.GetNumMIDIInputs and r.GetNumMIDIInputs() or 0)-1 do
     local ok,name=r.GetMIDIInputName(d,'')
@@ -877,7 +886,7 @@ function M:lower2(s,W,H,c)
     end
     -- On shorter strips the theme keeps only the input box, in the record-mode position.
     dropdown(ix,iy,iw)
-    self:text(self:input_label(s.I_RECINPUT),ix+4,iy,iw-(iw>=40 and 19 or 7),15,{225,225,225},'main',0)
+    self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),ix+4,iy,iw-(iw>=40 and 19 or 7),15,{225,225,225},'main',0)
     self:hit('I_RECINPUT',ix,iy,iw,15,function() self:input_menu(s) end)
   end
 
@@ -1006,7 +1015,7 @@ function M:lower3(s,W,H,c)
   -- Input section
   if topH>0 and not s.master then
     art('dropdownBg_h',0,6,T+6,W-12,20);art('mcp_recinput',0,6,T+6,W-12,20)
-    self:text(self:input_label(s.I_RECINPUT),10,T+7,W-36,19,grey(235),'main',0)
+    self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),10,T+7,W-36,19,grey(235),'main',0)
     self:hit('I_RECINPUT',6,T+6,W-12,20,function() self:input_menu(s) end)
     local rm=math.floor(s.I_RECMODE)
     art('dropdownBg_h',0,6,T+30,40,20)
@@ -1159,7 +1168,7 @@ function M:lowertk(s,W,H,c)
   if not mt then
     if bm then bm:draw('dropdownBg_h',0,8+self.ox,T+8,W-16,20,self.scale,true) end
     art('recinput',0,8,T+8,W-16,20)
-    self:text(self:input_label(s.I_RECINPUT),12,T+8,W-40,20,ink(tk.input),'main',0)
+    self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),12,T+8,W-40,20,ink(tk.input),'main',0)
     self:hit('I_RECINPUT',8,T+8,W-16,20,function() self:input_menu(s) end)
     local rm=math.floor(s.I_RECMODE)
     local rw=math.min(40,W-38) -- (narrower than the native 100 pt strip, it gives way to the input FX button)
@@ -1383,7 +1392,7 @@ function M:lowerbit(s,W,H,c)
     local y=Y(240,true)
     button('I_RECMON',s.I_RECMON==2 and 'mcp_monitor_auto' or s.I_RECMON==1 and 'mcp_monitor_on' or 'mcp_monitor_off',4,y,16,16,function() m:toggle(s,'I_RECMON') end)
     art('mcp_recinput',0,20,y,64+X,16)
-    self:text(self:input_label(s.I_RECINPUT),20,y,50+X,16,{215,215,215},'main',0)
+    self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),20,y,50+X,16,{215,215,215},'main',0)
     self:hit('I_RECINPUT',20,y,64+X,16,function() self:input_menu(s) end)
     local io='mcp_io'..(#s.sends>0 and '_s' or '')..((s.receives or 0)>0 and '_r' or '')..(s.B_MAINSEND==0 and '_dis' or '')
     button('IO',io,4,Y(224,true),76+math.min(0,X),16,function() self:show_routing(s) end,function() self:send_menu(s) end)
@@ -1647,7 +1656,7 @@ function M:lowerfx(s,W,H,c)
     button('MONO',s.mono and 'mono' or 'stereo',12,Y(138),35,25,function() m:master_mono(s) end)
   else
     art('recinput',0,7,Y(84),80+d,25)
-    self:text(self:input_label(s.I_RECINPUT),14,Y(86),80+d-24,23,{157,157,157},'main',0)
+    self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),14,Y(86),80+d-24,23,{157,157,157},'main',0)
     self:hit('I_RECINPUT',7,Y(84),80+d,25,function() self:input_menu(s) end)
     button('INFX',(s.recfx or 0)>0 and 'fx_in_norm' or 'fx_in_empty',87+d,Y(84),30,25,function() m:open_input_fx(s) end)
     button('I_RECMON',s.I_RECMON==2 and 'monitor_auto' or s.I_RECMON==1 and 'monitor_on' or 'monitor_off',9,Y(109),106+d,25,function() m:toggle(s,'I_RECMON') end)
@@ -1779,7 +1788,7 @@ function M:lowermd(s,W,H,c)
     local iw=math.min(72,W-44);routing((W-iw)/2,T+31,iw)
   else
     if not field('mcp_recinput',4,T+31,W-8) then art('recinput',0,4,T+31,W-8,15) end
-    self:text(self:input_label(s.I_RECINPUT),7,T+31,W-24,15,dark,'header',0)
+    self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),7,T+31,W-24,15,dark,'header',0)
     self:hit('I_RECINPUT',4,T+31,W-8,15,function() self:input_menu(s) end)
     button('INFX',(s.recfx or 0)>0 and 'fx_in_norm' or 'fx_in_empty',4,T+50,15,15,function() m:open_input_fx(s) end)
     button('I_RECMON',s.I_RECMON==2 and 'monitor_auto' or s.I_RECMON==1 and 'monitor_on' or 'monitor_off',W/2-10,T+50,21,15,function() m:toggle(s,'I_RECMON') end)
@@ -1930,7 +1939,7 @@ function M:lowercsix(s,W,H,c)
     self:button('MONO',s.mono and 'mcp_mono' or 'mcp_stereo',6,Y(82),25,22,function() m:master_mono(s) end)
   else
     image('mcp_recinput',6,Y(77),65+d,16)
-    self:text(self:input_label(s.I_RECINPUT),10,Y(77),46+d,16,sel and {225,225,225} or {200,200,200},'main',0)
+    self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),10,Y(77),46+d,16,sel and {225,225,225} or {200,200,200},'main',0)
     self:hit('I_RECINPUT',6,Y(77),65+d,16,function() self:input_menu(s) end)
     local name=(s.recfx or 0)>0 and 'mcp_fx_in_norm' or 'mcp_fx_in_empty'
     self:button('INFX',name,6,Y(93),30,12,function() m:open_input_fx(s) end)
@@ -2058,7 +2067,7 @@ function M:lowerfm(s,W,H,c)
   end)
   if not mt then
     if not art('recinput',0,8,T+54,64,20) then self:rect(8,T+54,64,20,{35,35,35}) end
-    self:text(self:input_label(s.I_RECINPUT),9.5,T+54,61-11,20,th.bright and {120,120,120} or {80,80,80},'main',1)
+    self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),9.5,T+54,61-11,20,th.bright and {120,120,120} or {80,80,80},'main',1)
     self:hit('I_RECINPUT',8,T+54,64,20,function() self:input_menu(s) end)
   end
   self:text(s.name,0,T+78,W,18,sel and {220,220,220} or {80,80,80},'header',1)
@@ -2191,7 +2200,7 @@ function M:lowerix(s,W,H,c)
     self:menu(items)
   end)
   if not mt then -- the input is bare text on the panel
-    self:text(self:input_label(s.I_RECINPUT),9,T+54,63,20,{120,120,120},'main',0)
+    self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),9,T+54,63,20,{120,120,120},'main',0)
     self:hit('I_RECINPUT',8,T+54,64,20,function() self:input_menu(s) end)
   end
   local ix,lb=th.ix,th.param('mcplabelbrightness_Df',175)
@@ -2365,7 +2374,7 @@ function M:lowernvk(s,W,H,c)
     end)
     local ix=x1+24
     if not art('recinput',0,ix,p,r-ix,24) then self:rect(ix,p,r-ix,24,{28,28,28}) end
-    self:text(self:input_label(s.I_RECINPUT),ix+4,p,r-ix-28,24,ink,'header',0)
+    self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),ix+4,p,r-ix-28,24,ink,'header',0)
     self:hit('I_RECINPUT',ix,p,r-ix,24,function() self:input_menu(s) end)
   end
 
@@ -2597,7 +2606,7 @@ function M:lowerhz(s,W,H,c)
   local ix,iw=g.tx,g.tw
   if not g.h1 then
     image('tcp_recinput',ix,g.in1,iw,32)
-    self:text(self:input_label(s.I_RECINPUT),ix+4,g.in1,iw-21,16,ink,'main',0)
+    self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),ix+4,g.in1,iw-21,16,ink,'main',0)
     self:hit('I_RECINPUT',ix,g.in1,iw,16,function() self:input_menu(s) end)
     button('INFX',(s.recfx or 0)>0 and 'fx_in_norm' or 'fx_in_empty',ix,g.in2,12,16,function() m:open_input_fx(s) end)
     local rm=math.floor(s.I_RECMODE)
@@ -2734,7 +2743,7 @@ function M:lowerimp(s,W,H,c)
   if g.top then
     image('mcp_recinput',4,100,85,11,armed and 1 or 0,2)
     if not mt then
-      self:text(self:input_label(s.I_RECINPUT),5,100,79,11,armed and {255,60,60} or {66,113,127},'main',1)
+      self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),5,100,79,11,armed and {255,60,60} or {66,113,127},'main',1)
       self:hit('I_RECINPUT',4,100,85,11,function() self:input_menu(s) end)
     end
     self:meter(s,{x=6,y=6,w=38,h=88,font='main',scale_color={107,78,66},scale_end={52,26,31},label_dy=-1.5,readout_color={121,83,70},readout_y=-1.5,first=6,last=54,step=12},c.colors)
@@ -2998,7 +3007,7 @@ function M:lowerold(s,W,H,c)
   if not mt then
     x,y,w,h=place('recinput')
     if x then
-      self:text(self:input_label(s.I_RECINPUT),x,y,w,h,colour('recinput.color',armed and 1 or 2),'main',2) -- right-aligned (margin 1)
+      self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),x,y,w,h,colour('recinput.color',armed and 1 or 2),'main',2) -- right-aligned (margin 1)
       self:hit('I_RECINPUT',x,y,w,h,function() self:input_menu(s) end)
     end
   end
@@ -3350,7 +3359,7 @@ function M:lowerrt(s,W,H,c)
     else
       local y=Y(364)
       image('mcp_recinput',5,y,69,18)
-      self:text(self:input_label(s.I_RECINPUT),9,y,59,18,th.rt.input,'header',1)
+      self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),9,y,59,18,th.rt.input,'header',1)
       self:hit('I_RECINPUT',5,y,69,18,function() self:input_menu(s) end)
       local rm=math.floor(s.I_RECMODE)
       local hm=button('I_RECMODE',rm==2 and 'mcp_recmode_off' or (rm==0 or rm==7 or rm==8 or rm==16) and 'mcp_recmode_in' or 'mcp_recmode_out',5.75,Y(382),57,17,function()
@@ -3597,7 +3606,7 @@ function M:lowerpt(s,W,H,c)
     if y['in'] then
       local x,w=6,W-13
       image(s.I_RECARM~=0 and 'track_custom_recinput_on' or 'track_custom_recinput_off',x,y['in'],w,14)
-      self:text(self:input_label(s.I_RECINPUT),x+4,y['in'],w-8,14,s.I_RECARM~=0 and {1,1,1} or ink,'main',0)
+      self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),x+4,y['in'],w-8,14,s.I_RECARM~=0 and {1,1,1} or ink,'main',0)
       self:hit('I_RECINPUT',x,y['in'],w,14,function() self:input_menu(s) end)
     end
     if y.rm then
@@ -3764,7 +3773,7 @@ function M:lowerrl(s,W,H,c)
   if r.input then
     local y=Yt(r.input);local w=62+ex
     image('mcp_recinput',5,y,w,18)
-    self:text(self:input_label(s.I_RECINPUT),13,y,w-19,18,blue,'main',1)                -- (margins [8 0 11 0], centred)
+    self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),13,y,w-19,18,blue,'main',1)                -- (margins [8 0 11 0], centred)
     self:hit('I_RECINPUT',5,y,g.tall and 50+ex or w,18,function() self:input_menu(s) end) -- (the input FX button lies over its right end)
     if g.tall then button('INFX',(s.recfx or 0)>0 and 'mcp_fx_in_norm' or 'mcp_fx_in_empty',55+ex,y,16,19,function() m:open_input_fx(s) end) end
   end
@@ -4801,7 +4810,7 @@ function M:strip(s,W,H)
   local ry=IN
   if inh>=42 and not s.master then
     if not self:sprite('mcp_recinput',0,5,IN,W-11,16) then self:rect(5,IN,W-11,16,{28,28,28,150}) end
-    self:text(self:input_label(s.I_RECINPUT),9,IN,W-30,16,{225,225,225},'main',0)
+    self:text(self:input_label(s.I_RECINPUT,s.I_NCHAN),9,IN,W-30,16,{225,225,225},'main',0)
     self:hit('I_RECINPUT',5,IN,W-11,16,function() self:input_menu(s) end)
     ry=IN+20
     if showInFX then

@@ -4,7 +4,7 @@ local theme_fixtures = require('tests.theme_fixtures')
 M.resource_path = theme_fixtures.resource_path
 function M.host()
   local p, a, b = {}, {guid='{A}',name='Synth',valid=true}, {guid='{B}',name='Other',valid=true}
-  for _,t in ipairs({a,b}) do t.values={D_VOL=1,D_PAN=0,B_MUTE=0,I_SOLO=0,B_PHASE=0,I_RECARM=0,I_RECMON=0,IP_TRACKNUMBER=1,I_RECINPUT=-1,I_MIDIHWOUT=-1,B_MAINSEND=1,I_FXEN=1} end
+  for _,t in ipairs({a,b}) do t.values={D_VOL=1,D_PAN=0,B_MUTE=0,I_SOLO=0,B_PHASE=0,I_RECARM=0,I_RECMON=0,IP_TRACKNUMBER=1,I_RECINPUT=-1,I_NCHAN=2,I_MIDIHWOUT=-1,B_MAINSEND=1,I_FXEN=1} end
   local h={project=p,selected=a,a=a,b=b,writes={},undos={},ext={},clock=100,frames={},fx={{guid='{FX1}',name='VSTi: Synth',enabled=true}}}
   h.EnumProjects=function(i) if i == -1 or i == 0 then return h.project,'' end end
   h.GetSelectedTrack2=function(proj) assert(proj == h.project);return h.selected end
