@@ -5042,8 +5042,11 @@ end
 -- One frame of a held (or just released) press. False: the drag has gone stale and is cancelled.
 function M:grab_update(d,cap,released)
   local gr=d.grab
-  if released and gr.kind=='send' and self.g.mouse_cap and (self.g.mouse_cap&65536)~=0 then
-    self.g.mouse_cap=self.g.mouse_cap&~65536
+  if released and gr.kind=='send' then
+    if self.g.mouse_cap and (self.g.mouse_cap&65536)~=0 then self.g.mouse_cap=self.g.mouse_cap&~65536 end
+    -- On release REAPER stops virtualizing knob-mode coordinates, snapping mouse_y back to the cursor anchor;
+    -- do not treat that snap-back as another drag step once a send drag is already underway.
+    if d.moved then return true end
   end
   if not released then d.mods=cap end
   if not d.moved then

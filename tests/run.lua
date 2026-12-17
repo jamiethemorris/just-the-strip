@@ -5834,6 +5834,52 @@ test('send knob mode: quick-drag lookback and pending presses keep hover separat
   end
 end)
 
+test('send knob mode: releasing after virtualized drag ignores the host snapping mouse_y back to the cursor anchor', function()
+  local R=send_rig();local h,g,v=R.h,R.g,R.v;local map=v.mapping
+  -- 1. Turn a track send all the way down to -inf, then release as REAPER stops adding virtualized travel.
+  R.vol.send=1;v:frame()
+  local x,y=R.center('send2')
+  R.mouse(x,y,0);R.press('send2')
+  R.mouse(x,y+10,1);eq(g.mouse_cap,1|65536) -- knob mode anchors the real cursor at y+10
+  R.mouse(x,y+120,1);eq(R.vol.send,0) -- dragged past -inf in virtualized coordinates
+  local w=#h.writes
+  R.mouse(x,y+10,0) -- on button release, REAPER drops virtualized offset and reports the anchor y+10
+  eq(R.vol.send,0);eq(#h.writes,w);eq(g.mouse_cap&65536,0);eq(v.drag,nil);eq(v.model.drag_edit,nil);eq(#h.undos,1)
+  -- 2. Turn a send up a lot from -inf, then release with mouse_y snapping back to the anchor (plain and Shift+65536).
+  for _,rel_cap in ipairs({0,8|65536}) do
+    R.vol.send=0;h.clock=h.clock+1;v:frame()
+    local u=#h.undos
+    R.mouse(x,y,0);R.press('send2')
+    R.mouse(x,y-6,1);eq(g.mouse_cap,1|65536) -- anchor at y-6
+    R.mouse(x,y-96,1) -- 96 pt total upward travel
+    local expected=map.to_gain(96/120)
+    assert(math.abs(R.vol.send-expected)<1e-9)
+    w=#h.writes
+    R.mouse(x,y-6,rel_cap) -- release snaps mouse_y back from y-96 to anchor y-6
+    assert(math.abs(R.vol.send-expected)<1e-9,'release must not reverse virtualized upward drag')
+    eq(#h.writes,w);eq(g.mouse_cap&65536,0);eq(v.drag,nil);eq(v.model.drag_edit,nil);eq(#h.undos,u+1)
+  end
+  -- 3. Hardware output and output-strip send preserve their dragged levels on release snap-back too.
+  R.vol.hw=.5;h.clock=h.clock+1;v:frame()
+  local hx,hy=R.center('send1');local hw_start=map.to_position(.5)
+  R.mouse(hx,hy,0);R.press('send1');R.mouse(hx,hy-8,1);R.mouse(hx,hy-58,1)
+  local hw_expected=map.to_gain(hw_start+58/120);w=#h.writes
+  R.mouse(hx,hy-8,0);assert(math.abs(R.vol.hw-hw_expected)<1e-9);eq(#h.writes,w)
+  R.press('send2');R.release();eq(v.out_snapshot.track,h.b)
+  R.vol.send=.5;h.clock=h.clock+1;v:frame()
+  local ox,oy=R.center('out:send2');local out_start=map.to_position(.5)
+  R.mouse(ox,oy,0);R.press('out:send2');R.mouse(ox,oy+8,1);R.mouse(ox,oy+48,1)
+  local out_expected=map.to_gain(out_start-48/120);w=#h.writes
+  R.mouse(ox,oy+8,0);assert(math.abs(R.vol.send-out_expected)<1e-9);eq(#h.writes,w)
+  -- 4. A one-frame flick released before knob mode ever starts still updates the level and does not fire a click.
+  R.vol.send=.5;h.clock=h.clock+1;v:frame();v.choice['{A}']=nil;h.commands=nil
+  local flick_start=map.to_position(.5)
+  R.mouse(x,y,0);R.press('send2');eq(g.mouse_cap&65536,0)
+  R.mouse(x,y-12,0)
+  assert(math.abs(R.vol.send-map.to_gain(flick_start+12/120))<1e-9)
+  eq(v.choice['{A}'],nil);assert(not h.commands);eq(g.mouse_cap&65536,0)
+end)
+
 test('UI bold caps oversized Imperial V5 section titles without shrinking track numbers or other themes', function()
   local fake=dofile('tests/synthetic.lua')
   local Theme,View,Model=dofile('inspector/theme.lua'),strip_view(),dofile('inspector/model.lua')
